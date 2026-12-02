@@ -1,0 +1,1041 @@
+<template>
+  <list-layout :header-visible="false">
+    <template #center>
+      <div class="container" :class="{ 'comparison-only': compareWithTemplate }">
+        <div v-if="!readOnly" class="draggable-group">
+          <div class="draggable" :draggable="canEdit" @dragstart="startDrag" title="拖到正文中新增条款">文本输入框</div>
+          <el-button type="primary" :loading="saveAction === 'save'" :disabled="!canEdit" @click="saveTemplate()">保存合同</el-button>
+          <el-button type="primary" plain :loading="saveAction === 'close'" :disabled="!canEdit" @click="saveTemplate(true)">保存并关闭</el-button>
+        </div>
+
+        <section class="contract-preview" :aria-label="contractType === 'property' ? '物业合同正文' : '租赁合同正文'">
+          <div class="template-header">
+            <h2 class="template-title">{{ contractType === 'property' ? '物业合同' : '租赁合同' }}</h2>
+            <span v-if="readOnly && !compareWithTemplate && !loading && !loadError" class="template-premises-label">{{ premisesType === 'office' ? '办公室' : '厂房' }}</span>
+            <el-radio-group
+              v-if="!readOnly"
+              class="template-premises"
+              :value="premisesType"
+              size="small"
+              :disabled="isEditMode || saving || (contractType === 'property' && (!boundLease || Boolean(boundPremisesType)))"
+              aria-label="房产类型"
+              @input="changePremisesType">
+              <el-radio-button label="factory">厂房</el-radio-button>
+              <el-radio-button label="office">办公室</el-radio-button>
+            </el-radio-group>
+          </div>
+          <el-alert v-if="loadError" :title="loadError" type="error" :closable="false">
+            <el-button size="mini" type="text" @click="loadContract">重新加载</el-button>
+          </el-alert>
+          <ul v-loading="loading" ref="preview" class="drop-list" :tabindex="compareWithTemplate ? 0 : undefined" @drop.prevent="drop" @dragover.prevent="onDragOver" @dragleave="onDragLeave">
+            <li
+              v-for="(clause, index) in clauses"
+              :key="clause.item.renderKey"
+              class="drop-item"
+              :class="{ 'insert-before': dragInsertIndex === index }"
+              @click="selectClause(clause.item)"
+              @dblclick="editClause(clause.item)">
+              <textarea
+                v-if="editingClause === clause.item"
+                ref="clauseEditor"
+                v-model="clause.item.content"
+                class="clause-editor"
+                aria-label="条款原文"
+                @blur="editingClause = null"
+                @keydown.esc.prevent="editingClause = null" />
+              <div v-else class="clause" :class="[{ modified: clause.modified }, 'clause-type-' + clause.item.type]" :title="clause.modified && compareWithTemplate ? '与原模板不同' : undefined">
+                <template v-for="(part, partIndex) in clause.parts">
+                  <template v-if="part.field">
+                    <span
+                      v-if="readOnly || amountSource[part.field]"
+                      :key="partIndex"
+                      class="calculated-field"
+                      :class="{ 'field-highlight': isHighlighted(part.field) }"
+                      :data-contract-field="part.field">
+                      {{ displayFieldValue(part.field, '\u00a0') }}
+                    </span>
+                    <contract-inline-field
+                      v-else
+                      :key="partIndex"
+                      :data-contract-field="part.field"
+                      :label="fieldDefinitions[part.field].label"
+                      :value="fieldValue(part.field)"
+                      :options="fieldOptions(part.field)"
+                      :highlighted="isHighlighted(part.field)"
+                      :disabled="!canEdit || (isEditMode && part.field === 'code') || isBoundField(part.field)"
+                      @input="updateField(part.field, $event)"
+                      @focus="highlightFields([part.field])" />
+                  </template>
+                  <span v-else :key="partIndex">{{ part.text }}</span>
+                </template>
+              </div>
+            </li>
+            <li v-if="dragInsertIndex === items.length" class="insert-marker"></li>
+          </ul>
+        </section>
+
+        <aside v-if="readOnly && !compareWithTemplate && !loading && !loadError" class="prop-panel readonly-properties" aria-label="合同属性">
+          <h3>合同属性</h3>
+          <dl>
+            <div v-for="field in readOnlyFields" :key="field.key" class="readonly-property">
+              <dt>{{ field.label }}</dt>
+              <dd>
+                {{ field.value === '' ? '—' : field.value }}
+                <span v-if="field.unit && field.value !== ''">{{ field.unit }}</span>
+              </dd>
+            </div>
+          </dl>
+        </aside>
+
+        <div v-if="!readOnly" class="prop-panel">
+          <el-tabs v-model="activeName" @input="highlightFields([])">
+            <el-tab-pane label="文本属性" name="first">
+              <el-form v-if="selected" :disabled="!canEdit" label-width="80px">
+                <el-form-item label="文本内容">
+                  <el-input v-model="selected.content" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" />
+                </el-form-item>
+                <el-form-item label="文本类型">
+                  <el-select v-model="selected.type" class="full-width" placeholder="请选择文本类型">
+                    <el-option label="章节标题" :value="0" />
+                    <el-option label="正文" :value="1" />
+                    <el-option label="居中标题" :value="2" />
+                    <el-option label="签章分隔段落" :value="3" />
+                  </el-select>
+                </el-form-item>
+                <el-button size="small" :disabled="!canEdit" @click="removeItem">文本删除</el-button>
+              </el-form>
+              <p v-else class="select-hint">点击左侧条款可编辑文本属性</p>
+            </el-tab-pane>
+            <el-tab-pane label="合同属性" name="second">
+              <el-form class="contract-form" :model="contractAttribute" label-width="140px" size="medium" :disabled="!canEdit">
+                <el-form-item label="合同编号" for="contract-attribute-code" required>
+                  <el-input
+                    id="contract-attribute-code"
+                    :value="contractAttribute.code"
+                    placeholder="请输入合同编号"
+                    maxlength="32"
+                    clearable
+                    :disabled="isEditMode"
+                    @input="updateField('code', $event)"
+                    @focus="locateFields(['code'])" />
+                </el-form-item>
+                <el-form-item label="乙方公司" for="contract-attribute-company" :required="!isEditMode">
+                  <el-select
+                    id="contract-attribute-company"
+                    :value="contractAttribute.company"
+                    placeholder="请选择乙方公司"
+                    class="full-width"
+                    :disabled="isBoundField('company')"
+                    clearable
+                    filterable
+                    @input="updateField('company', $event)"
+                    @focus="locateFields(['company'])">
+                    <el-option v-for="company in companyList" :key="company.value" :label="company.label" :value="company.value" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item v-if="hasLocation" :label="premisesType === 'office' ? '租赁区域' : '租赁位置'">
+                  <el-cascader
+                    :value="locationPath"
+                    :options="locationTree"
+                    :props="cascaderProps"
+                    :show-all-levels="premisesType !== 'office'"
+                    :placeholder="premisesType === 'office' ? '请选择区域' : '请选择楼栋、区域或楼层'"
+                    class="full-width"
+                    clearable
+                    filterable
+                    @input="updateLocation"
+                    @focus="locateFields(locationFields)" />
+                </el-form-item>
+                <el-form-item v-for="field in formFields" :key="field.key" :label="field.label" :for="'contract-attribute-' + field.key" :required="field.key === 'mainContractCode'">
+                  <el-date-picker
+                    v-if="field.type === 'date'"
+                    :id="'contract-attribute-' + field.key"
+                    :value="fieldValue(field.key)"
+                    :readonly="isBoundField(field.key)"
+                    type="date"
+                    value-format="yyyy-MM-dd"
+                    :placeholder="'请选择' + field.label"
+                    class="full-width"
+                    clearable
+                    @input="updateField(field.key, $event)"
+                    @focus="locateFields([field.key])" />
+                  <el-input
+                    v-else
+                    :id="'contract-attribute-' + field.key"
+                    :value="fieldValue(field.key)"
+                    :readonly="isBoundField(field.key)"
+                    :placeholder="'请输入' + field.label"
+                    @input="updateField(field.key, $event)"
+                    @focus="locateFields([field.key])">
+                    <template v-if="field.unit" slot="append">{{ field.unit }}</template>
+                  </el-input>
+                </el-form-item>
+              </el-form>
+            </el-tab-pane>
+          </el-tabs>
+        </div>
+      </div>
+    </template>
+  </list-layout>
+</template>
+
+<script>
+import { P8ListLayout as ListLayout } from 'p8-components-ui'
+import moment from 'moment'
+import ContractInlineField from './ContractInlineField.vue'
+import { compareClauseOrder, insertClauseOrder, normalizeClauseIndex } from './clauseOrder'
+import {
+  AMOUNT_SOURCE,
+  DEFAULT_TEMPLATE_KIND,
+  FIELD_DEFINITIONS,
+  TEMPLATE_KINDS,
+  amountInChinese,
+  buildValueList,
+  contractFormFromRecord,
+  contractRecordId,
+  propertyContractLink,
+  queryContractRecord,
+  splitClause
+} from './contractTemplate'
+
+const locationFields = ['building', 'region', 'floor']
+const inheritedFields = [...locationFields, 'roomCode', 'rentalArea', 'startDate', 'endDate', 'totalMonth']
+const propertyValueFields = [
+  'mainContractCode',
+  'mainContractSignDate',
+  'signDate',
+  'rentalArea',
+  'startDate',
+  'endDate',
+  'totalMonth',
+  'region',
+  'totalProperty',
+  'totalSewage',
+  'prepaidElectricity',
+  'tenantAddress',
+  'tenantPhone',
+  'tenantPostcode'
+]
+
+export default {
+  name: 'ContractEditor',
+  components: { ListLayout, ContractInlineField },
+  props: {
+    row: {
+      type: Array,
+      default: () => []
+    },
+    contractType: {
+      type: String,
+      default: 'lease',
+      validator: (type) => ['lease', 'property'].includes(type)
+    },
+    parentLease: { type: Object, default: null },
+    readOnly: Boolean,
+    compareWithTemplate: Boolean
+  },
+  data() {
+    return {
+      items: [],
+      nextRenderKey: 0,
+      selected: null,
+      editingClause: null,
+      dragInsertIndex: null,
+      activeName: 'second',
+      highlightedFields: [],
+      fieldDefinitions: FIELD_DEFINITIONS,
+      amountSource: AMOUNT_SOURCE,
+      locationFields,
+      contractAttribute: { code: '', company: '' },
+      values: {},
+      templateKind: 'factory_' + this.contractType,
+      boundLease: null,
+      drafts: {},
+      requestId: 0,
+      loading: false,
+      saveAction: '',
+      loadError: '',
+      isEditMode: Boolean(this.row.length),
+      companyList: [],
+      floorTreeData: [],
+      cascaderProps: { value: 'ID', label: 'NAME', children: 'children', checkStrictly: true }
+    }
+  },
+  computed: {
+    premisesType() {
+      return this.templateKind.split('_')[0]
+    },
+    boundPremisesType() {
+      return this.boundLease ? this.boundLease.templateKind.split('_')[0] : ''
+    },
+    saving() {
+      return Boolean(this.saveAction)
+    },
+    canEdit() {
+      return !this.readOnly && !this.loading && !this.saving && !this.loadError
+    },
+    clauses() {
+      return this.items.map((item) => ({ item, parts: splitClause(item.content), modified: String(item.status) === '1' }))
+    },
+    fields() {
+      const fields = new Set()
+      this.clauses.forEach(({ parts }) => {
+        parts.forEach(({ field }) => {
+          if (field) fields.add(AMOUNT_SOURCE[field] || field)
+        })
+      })
+      return [...fields]
+    },
+    formFields() {
+      const fields = [...this.fields]
+      if (this.contractType === 'property' && !fields.includes('mainContractCode')) fields.unshift('mainContractCode')
+      return fields.filter((key) => FIELD_DEFINITIONS[key] && !['code', 'company', ...locationFields].includes(key)).map((key) => ({ key, ...FIELD_DEFINITIONS[key] }))
+    },
+    readOnlyFields() {
+      const locations = locationFields.filter((key) => this.fields.includes(key))
+      const keys = ['code', 'company', ...locations, ...this.formFields.map(({ key }) => key)]
+      return keys.map((key) => ({ key, ...FIELD_DEFINITIONS[key], value: this.displayFieldValue(key) }))
+    },
+    hasLocation() {
+      return this.fields.some((key) => locationFields.includes(key))
+    },
+    officeRegions() {
+      const officeBuilding = this.floorTreeData.find(({ CODE, NAME }) => [CODE, NAME].some((label) => /(?:^|[^0-9])16\s*(?:号|栋|#|$)/.test(label)))
+      return officeBuilding ? officeBuilding.children || [] : []
+    },
+    locationTree() {
+      if (this.premisesType === 'factory') return this.floorTreeData
+      return this.officeRegions.map(({ ID, NAME }) => ({ ID, NAME }))
+    },
+    locationPath() {
+      if (this.premisesType === 'office') return this.values.region ? [this.values.region] : []
+      const path = this.findLocationPath('floor', this.values.floor) || this.findLocationPath('region', this.values.region) || this.findLocationPath('building', this.values.building)
+      return path ? path.map(({ ID }) => ID) : []
+    }
+  },
+  mounted() {
+    this.loadContract()
+    if (!this.readOnly || this.row.length === 1) {
+      this.getFloorData()
+      this.getEnterpriseData()
+    }
+  },
+  methods: {
+    loadContract() {
+      if (this.readOnly && (this.row.length !== 1 || !this.row[0])) {
+        this.loadError = '请选择一份合同查看'
+        return
+      }
+      if (this.isEditMode) return this.loadSavedContract()
+      if (this.contractType === 'property' && !this.boundLease) return this.loadParentLease()
+      return this.switchTemplate(this.templateKind)
+    },
+    changePremisesType(type) {
+      if (type !== this.premisesType) return this.switchTemplate(type + '_' + this.contractType)
+    },
+    requestError(error, fallback) {
+      return error?.head?.message || error?.response?.data?.head?.message || error?.message || fallback
+    },
+    ensureClauses(items) {
+      if (!Array.isArray(items) || !items.length) throw new Error('合同模板没有条款')
+      return [...items].sort(compareClauseOrder).map((item) => ({ ...item, index: normalizeClauseIndex(item.index), renderKey: this.nextRenderKey++ }))
+    },
+    async getContractForm(record) {
+      const form = contractFormFromRecord(record)
+      const id = contractRecordId(record)
+      if (!id) return { ...form, propertyLink: propertyContractLink(record) }
+      const detailRecord = await queryContractRecord(this.$api, id)
+      const detail = contractFormFromRecord(detailRecord)
+      return {
+        code: detail.code || form.code,
+        company: detail.company || form.company,
+        templateKind: detail.templateKind || form.templateKind,
+        values: { ...form.values, ...detail.values },
+        propertyLink: propertyContractLink(detailRecord)
+      }
+    },
+    async getSavedContractForm(record) {
+      if (this.contractType !== 'property') return this.getContractForm(record)
+
+      const selected = contractFormFromRecord(record)
+      if (selected.templateKind.endsWith('_property')) return this.getContractForm(record)
+
+      const { id, exists } = propertyContractLink(record)
+      if (id) {
+        const property = await this.getContractForm({ id })
+        if (selected.code && property.values.mainContractCode?.trim() !== selected.code.trim()) throw new Error('关联物业合同与当前租赁合同不匹配')
+        return { ...property, parentLease: selected }
+      }
+
+      if (exists === false) throw new Error('该租赁合同尚未绑定物业合同')
+      if (exists || selected.templateKind.endsWith('_lease')) throw new Error('租赁合同报表未返回关联物业合同 ID')
+      return this.getContractForm(record)
+    },
+    async loadParentLease() {
+      this.loading = true
+      this.loadError = ''
+      try {
+        if (!this.parentLease) throw new Error('请从租赁合同列表选择一份要绑定的主合同')
+        const lease = await this.getContractForm(this.parentLease)
+        if (lease.templateKind && !lease.templateKind.endsWith('_lease')) throw new Error('请选择租赁合同作为主合同')
+        if (!lease.code.trim() || !lease.company) throw new Error('主合同缺少合同编号或乙方公司，无法绑定')
+        this.boundLease = lease
+      } catch (error) {
+        this.loadError = this.requestError(error, '加载租赁主合同失败')
+        return
+      } finally {
+        this.loading = false
+      }
+      return this.switchTemplate((this.boundPremisesType || 'factory') + '_property')
+    },
+    isBoundField(field) {
+      return Boolean(this.boundLease && (['mainContractCode', 'company'].includes(field) || (field === 'mainContractSignDate' && this.boundLease.values.signDate)))
+    },
+    async switchTemplate(kind) {
+      if (this.readOnly || this.isEditMode || this.saving || !TEMPLATE_KINDS.includes(kind) || !kind.endsWith('_' + this.contractType)) return
+      if (this.contractType === 'property' && !this.boundLease) return
+      if (this.boundPremisesType && !kind.startsWith(this.boundPremisesType + '_')) return
+      const requestId = ++this.requestId
+      this.templateKind = kind
+      this.selected = null
+      this.editingClause = null
+      this.dragInsertIndex = null
+      this.highlightFields([])
+      this.loadError = ''
+      this.loading = true
+      this.items = []
+      this.contractAttribute = { code: '', company: '' }
+      this.values = {}
+      try {
+        if (!this.drafts[kind]) {
+          const items = await this.$api['baseData.getTemplate']({ templateKind: kind })
+          if (requestId !== this.requestId) return
+          const values = {}
+          let company = ''
+          if (this.boundLease) {
+            company = this.boundLease.company
+            values.mainContractCode = this.boundLease.code
+            if (this.boundLease.values.signDate) values.mainContractSignDate = this.boundLease.values.signDate
+            inheritedFields.forEach((field) => {
+              if (this.boundLease.values[field] != null) values[field] = this.boundLease.values[field]
+            })
+          }
+          this.$set(this.drafts, kind, { items: this.ensureClauses(items), attributes: { code: '', company }, values })
+        }
+        const draft = this.drafts[kind]
+        this.items = draft.items
+        this.contractAttribute = draft.attributes
+        this.values = draft.values
+        if (this.$refs.preview) this.$refs.preview.scrollTop = 0
+      } catch (error) {
+        if (requestId === this.requestId) this.loadError = this.requestError(error, '加载合同模板失败')
+      } finally {
+        if (requestId === this.requestId) this.loading = false
+      }
+    },
+    async loadSavedContract() {
+      this.loading = true
+      this.loadError = ''
+      const record = this.row[0]
+      const emitLeaseDetails = this.compareWithTemplate && this.contractType === 'lease'
+      let details = null
+      try {
+        const form = await this.getSavedContractForm(record)
+        if (!form.code) throw new Error('合同编号不存在，无法加载编辑数据')
+        if (form.templateKind && !form.templateKind.endsWith('_' + this.contractType)) throw new Error('该合同与当前页面的类型不匹配')
+        details = form
+        if (emitLeaseDetails) this.$emit('lease-details', { record, details })
+        const clauseApi = this.compareWithTemplate ? 'baseData.compareTemplate' : 'baseData.getTemplateNew'
+        const items = this.ensureClauses(await this.$api[clauseApi]({ code: form.code }))
+        const kind = [form.templateKind, items[0].templateKind].find((value) => TEMPLATE_KINDS.includes(value)) || DEFAULT_TEMPLATE_KIND
+        if (!kind.endsWith('_' + this.contractType)) throw new Error('该合同与当前页面的类型不匹配')
+        this.templateKind = kind
+        this.items = items
+        this.contractAttribute = { code: form.code, company: form.company }
+        this.values = form.values
+        this.boundLease = form.parentLease || null
+      } catch (error) {
+        this.loadError = this.requestError(error, '加载合同详情失败')
+        if (emitLeaseDetails && !details) this.$emit('lease-details', { record, details: null })
+      } finally {
+        this.loading = false
+      }
+    },
+    fieldValue(field) {
+      if (field === 'code' || field === 'company') return this.contractAttribute[field]
+      if (AMOUNT_SOURCE[field]) return amountInChinese(this.values[AMOUNT_SOURCE[field]])
+      if (field === 'region' && this.premisesType === 'office') return this.values.region ?? ''
+      if (locationFields.includes(field)) return this.locationPath[locationFields.indexOf(field)] || this.values[field] || ''
+      return this.values[field] ?? ''
+    },
+    displayFieldValue(field, emptyValue = '') {
+      const value = this.fieldValue(field)
+      if (value === '') return emptyValue
+      const options = this.fieldOptions(field)
+      return options?.find((option) => option.value === value)?.label ?? value
+    },
+    updateField(field, value) {
+      if (!this.canEdit || this.isBoundField(field) || (this.isEditMode && field === 'code')) return
+      if (field === 'code' || field === 'company') {
+        this.contractAttribute[field] = value || ''
+        return
+      }
+      if (locationFields.includes(field)) {
+        const path = this.findLocationPath(field, value)
+        const level = this.premisesType === 'office' ? 0 : locationFields.indexOf(field)
+        this.updateLocation(path ? path.map(({ ID }) => ID) : this.locationPath.slice(0, level))
+        return
+      }
+      this.$set(this.values, field, value ?? '')
+      this.updateCalculatedFields(field)
+    },
+    updateCalculatedFields(field) {
+      const { startDate, endDate, rStartDate, rEndDate, rentalArea, rentPrice, capacity, unitArea } = this.values
+      if (['startDate', 'endDate'].includes(field)) this.updateMonths('totalMonth', startDate, endDate)
+      if (['rStartDate', 'rEndDate'].includes(field)) this.updateMonths('riod', rStartDate, rEndDate)
+      if (field === 'rentalArea' || field === 'rentPrice') this.updateCalculation('totalRent', rentalArea, rentPrice, (area, price) => (area * price).toFixed(2))
+      if (field === 'rentalArea' || field === 'capacity') this.updateCalculation('electrical', rentalArea, capacity, (area, power) => (area * power).toFixed(2))
+      if (field === 'rentalArea' || field === 'unitArea') this.updateCalculation('freeParking', rentalArea, unitArea, (area, space) => (space > 0 ? Math.floor(area / space) : 0))
+    },
+    updateMonths(field, from, to) {
+      const start = moment(from, 'YYYY-MM-DD', true)
+      const end = moment(to, 'YYYY-MM-DD', true)
+      if (start.isValid() && end.isValid() && !end.isBefore(start)) {
+        this.$set(this.values, field, Math.max(1, Math.ceil(end.diff(start, 'months', true))))
+      } else if (!from || !to) {
+        this.$set(this.values, field, '')
+      }
+    },
+    updateCalculation(field, first, second, calculate) {
+      if ([first, second].every((value) => value !== '' && value != null && Number.isFinite(Number(value)))) {
+        this.$set(this.values, field, calculate(Number(first), Number(second)))
+      } else if (Object.prototype.hasOwnProperty.call(this.values, field) && (first === '' || second === '')) {
+        this.$set(this.values, field, '')
+      }
+    },
+    fieldOptions(field) {
+      if (field === 'company') return this.companyList
+      if (!locationFields.includes(field)) return
+      const buildings = this.floorTreeData
+      const selectedBuilding = buildings.find(({ ID }) => ID === this.locationPath[0])
+      const regions = selectedBuilding ? selectedBuilding.children || [] : buildings.flatMap(({ children }) => children || [])
+      const selectedRegion = regions.find(({ ID }) => ID === this.locationPath[1])
+      const floors = selectedRegion ? selectedRegion.children || [] : regions.flatMap(({ children }) => children || [])
+      const nodes = { building: buildings, region: this.premisesType === 'office' ? this.officeRegions : regions, floor: floors }
+      return nodes[field].map(({ ID, NAME }) => ({ value: ID, label: NAME }))
+    },
+    findLocationPath(field, id) {
+      if (!id) return
+      if (this.premisesType === 'office') {
+        const region = this.officeRegions.find(({ ID }) => ID === id)
+        return region ? [region] : undefined
+      }
+      for (const building of this.floorTreeData) {
+        if (field === 'building' && building.ID === id) return [building]
+        for (const region of building.children || []) {
+          if (field === 'region' && region.ID === id) return [building, region]
+          const floor = (region.children || []).find(({ ID }) => field === 'floor' && ID === id)
+          if (floor) return [building, region, floor]
+        }
+      }
+    },
+    updateLocation(path) {
+      if (!this.canEdit) return
+      const keys = this.premisesType === 'office' ? ['region'] : locationFields
+      keys.forEach((key, index) => this.$set(this.values, key, (path && path[index]) || ''))
+    },
+    highlightFields(fields) {
+      this.highlightedFields = fields
+    },
+    isHighlighted(field) {
+      return this.highlightedFields.includes(field) || this.highlightedFields.includes(AMOUNT_SOURCE[field])
+    },
+    locateFields(fields) {
+      this.highlightFields(fields)
+      this.$nextTick(() => {
+        const preview = this.$refs.preview
+        if (!preview || this.highlightedFields !== fields) return
+        const elements = Array.from(preview.querySelectorAll('[data-contract-field]'))
+        const field = elements.find((element) => fields.includes(element.dataset.contractField)) || elements.find((element) => this.isHighlighted(element.dataset.contractField))
+        if (field) {
+          const offset = field.getBoundingClientRect().top - preview.getBoundingClientRect().top
+          preview.scrollTop += offset - (preview.clientHeight - field.offsetHeight) / 2
+        } else if (fields.includes('code')) {
+          preview.scrollTop = 0
+        }
+      })
+    },
+    selectClause(item) {
+      if (this.readOnly) return
+      this.selected = item
+      this.highlightFields([])
+      this.activeName = 'first'
+    },
+    editClause(item) {
+      if (!this.canEdit) return
+      this.editingClause = item
+      this.$nextTick(() => {
+        const editor = this.$refs.clauseEditor && this.$refs.clauseEditor[0]
+        if (editor) editor.focus()
+      })
+    },
+    startDrag(event) {
+      if (!this.canEdit) return
+      event.dataTransfer.setData('application/x-contract-clause', 'text')
+      event.dataTransfer.effectAllowed = 'copy'
+    },
+    drop(event) {
+      if (!this.canEdit || event.dataTransfer.getData('application/x-contract-clause') !== 'text') return
+      const position = this.dragInsertIndex ?? this.items.length
+      const neighbor = this.items[position] || this.items[position - 1]
+      this.dragInsertIndex = null
+      let order
+      try {
+        order = insertClauseOrder(this.items, position)
+      } catch (error) {
+        this.$message.error(this.requestError(error, '无法在该位置插入条款'))
+        return
+      }
+      order.updates.forEach(({ item, index }) => {
+        item.index = index
+      })
+      const item = { index: order.index, renderKey: this.nextRenderKey++, content: '', type: 1, section: (neighbor && neighbor.section) || 'body' }
+      this.items.splice(position, 0, item)
+      this.selectClause(item)
+      this.editClause(item)
+    },
+    onDragOver(event) {
+      if (!this.canEdit || !Array.from(event.dataTransfer.types).includes('application/x-contract-clause')) return
+      const elements = Array.from(this.$refs.preview.querySelectorAll('.drop-item'))
+      const position = elements.findIndex((element) => {
+        const { top, height } = element.getBoundingClientRect()
+        return event.clientY < top + height / 2
+      })
+      this.dragInsertIndex = position < 0 ? this.items.length : position
+    },
+    onDragLeave(event) {
+      if (!this.$refs.preview.contains(event.relatedTarget)) this.dragInsertIndex = null
+    },
+    async removeItem() {
+      if (!this.canEdit || !this.selected) return
+      const selected = this.selected
+      try {
+        await this.$confirm('是否确认删除选中文本？', '提示', { type: 'warning' })
+      } catch (error) {
+        return
+      }
+      const index = this.items.indexOf(selected)
+      if (index < 0 || !this.canEdit) return
+      this.items.splice(index, 1)
+      this.selected = null
+    },
+    async saveTemplate(closeAfterSave = false) {
+      if (!this.canEdit) return
+      this.saveAction = closeAfterSave ? 'close' : 'save'
+      try {
+        const code = String(this.contractAttribute.code).trim()
+        const { company } = this.contractAttribute
+        if (!code || code === '0' || code.length > 32) throw new Error('请输入有效的合同编号，最多 32 个字符')
+        if (!this.isEditMode && !company) throw new Error('请选择乙方公司')
+        if (this.contractType === 'property' && !String(this.values.mainContractCode || '').trim()) throw new Error('请输入租赁主合同编号')
+        if (this.contractType === 'property' && code === String(this.values.mainContractCode).trim()) throw new Error('物业合同编号不能与租赁主合同编号相同')
+        if (!this.items.length || this.items.some(({ content }) => !content.trim())) throw new Error('请填写条款内容后再保存')
+        this.validateFields()
+        const fields = this.formFields.map(({ key }) => key)
+        if (this.isBoundField('mainContractSignDate') && !fields.includes('mainContractSignDate')) fields.push('mainContractSignDate')
+        if (this.hasLocation) fields.push(...(this.premisesType === 'office' ? ['region'] : locationFields))
+        if (this.contractType === 'property' && this.isEditMode) {
+          const premisesFields = this.premisesType === 'office' ? ['roomCode', 'totalElevator'] : ['building', 'floor']
+          fields.push(...propertyValueFields, ...premisesFields)
+        }
+        const valueList = buildValueList(
+          this.values,
+          [...new Set(fields)].filter((field) => Object.prototype.hasOwnProperty.call(this.values, field))
+        )
+        const list = this.items.map(({ index, type, content, section }) => ({ index, type, content, ...(section ? { section } : {}) }))
+        if (!this.isEditMode) {
+          const available = String(await this.$api['baseData.CheckCode']({ code }))
+          if (available === '500') throw new Error('合同编号已存在，请更换其他编号')
+          if (available !== '200') throw new Error('合同编号检查失败，请稍后重试')
+        }
+        const saved = await this.$api['baseData.buildTemplate']({ code, templateKind: this.templateKind, ...(company ? { company } : {}), valueList, list })
+        if (saved !== true) throw new Error('保存失败')
+        this.contractAttribute.code = code
+        this.isEditMode = true
+        this.$message.success('保存成功')
+        this.$emit(closeAfterSave ? 'close' : 'save-success')
+      } catch (error) {
+        this.activeName = 'second'
+        this.$message.error(this.requestError(error, '保存失败'))
+      } finally {
+        this.saveAction = ''
+      }
+    },
+    validateFields() {
+      this.formFields.forEach(({ key, type, label }) => {
+        const value = String(this.values[key] ?? '').trim()
+        if (!value) return
+        if (type === 'date' && !moment(value, 'YYYY-MM-DD', true).isValid()) throw new Error(label + '请填写有效日期（年-月-日）')
+        if (['number', 'numericText', 'integer'].includes(type) && (!/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value)))) throw new Error(label + '请填写有效数字')
+        if ((type === 'integer' || key === 'termType') && !/^\d+$/.test(value)) throw new Error(label + '请填写整数')
+      })
+      const { startDate, endDate, rStartDate, rEndDate, totalMonth, termType } = this.values
+      if ((startDate && endDate && startDate > endDate) || (rStartDate && rEndDate && rStartDate > rEndDate)) throw new Error('开始日期不能晚于结束日期')
+      if (this.fields.includes('termType') && Number(totalMonth) > 0 && Number(termType) > Number(totalMonth)) throw new Error('租金结算周期不能超过租期')
+    },
+    async getEnterpriseData() {
+      const params = {
+        sqlParam: {},
+        reportId: '70ea54fff5864756956d',
+        reportParam: {},
+        router: 'EnterpriseDirectory',
+        code: 'enterpriseDirectoryList',
+        permissionVo: { router: 'EnterpriseDirectory', resourceId: '' },
+        page: { current: 1, size: 100, orders: [] }
+      }
+      try {
+        const options = new Map()
+        do {
+          const result = await this.$api['baseData.EnterpriseName'](params)
+          if (!result || !Array.isArray(result.records)) throw new Error('企业数据格式异常')
+          const previousCount = options.size
+          result.records.forEach(({ ID, ENTERPRISE_FULLNAME }) => {
+            if (ID != null) options.set(String(ID), { value: String(ID), label: ENTERPRISE_FULLNAME })
+          })
+          this.companyList = [...options.values()]
+          if (options.size === previousCount || options.size >= result.total || (result.total == null && result.records.length < params.page.size)) break
+          params.page.current++
+        } while (true)
+      } catch (error) {
+        this.$message.error(error.message || '获取企业信息失败')
+      }
+    },
+    async getFloorData() {
+      const params = {
+        id: '3191c90fd08541d10307f6fbe8ba475f',
+        param: {},
+        sqlParam: {},
+        reportParam: {},
+        permissionVo: { router: 'zhuwangxinxiguanli', resourceId: '31d581710253b3b0a403f120a71002eb' }
+      }
+      try {
+        const result = await this.$api['baseData.BuildingData'](params)
+        const rows = Array.isArray(result) ? result : result && result.data
+        if (!Array.isArray(rows)) throw new Error('楼栋数据格式异常')
+        const roots = []
+        const nodes = new Map(rows.filter(({ ID }) => ID != null).map((node) => [String(node.ID), { ...node, ID: String(node.ID), children: undefined }]))
+        nodes.forEach((node) => {
+          const parent = nodes.get(String(node.PARENTID))
+          if (parent) {
+            if (!parent.children) parent.children = []
+            parent.children.push(node)
+          } else {
+            roots.push(node)
+          }
+        })
+        this.floorTreeData = roots
+      } catch (error) {
+        this.$message.error(error.message || '获取楼栋信息失败')
+      }
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+::v-deep .list-layout {
+  margin: 0 !important;
+}
+
+.container {
+  box-sizing: border-box;
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  height: calc(100vh - 92px);
+  min-height: 320px;
+  padding: 8px 12px 12px;
+  overflow: auto;
+}
+
+.draggable-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+
+  .el-button {
+    margin-left: 0;
+  }
+}
+
+.draggable {
+  cursor: grab;
+  padding: 8px 12px;
+  background: #f5f5f5;
+  border: 1px dashed #c0c4cc;
+  border-radius: 4px;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.contract-preview {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 300px;
+  height: 100%;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.comparison-only {
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+
+  .contract-preview {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .drop-list {
+    scrollbar-gutter: stable;
+
+    &:focus-visible {
+      outline: 2px solid #409eff;
+      outline-offset: -2px;
+    }
+  }
+}
+
+.template-header {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  min-height: 48px;
+  padding: 6px 14px;
+  border-block-end: 1px solid #ebeef5;
+  border-radius: 5px 5px 0 0;
+  background: #f8fafc;
+}
+
+.template-title {
+  margin: 0;
+  color: #303133;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.template-premises {
+  flex: none;
+}
+
+.template-premises-label {
+  color: #606266;
+}
+
+.drop-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 14px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.drop-item {
+  position: relative;
+  padding: 0 0 8px;
+}
+
+.drop-item.insert-before::before {
+  content: '';
+  position: absolute;
+  inset: -2px 0 auto;
+  border-top: 2px solid #409eff;
+}
+
+.insert-marker {
+  border-top: 2px solid #409eff;
+}
+
+.clause {
+  padding: 4px 6px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.clause-type-0,
+.clause-type-2 {
+  font-weight: 600;
+}
+
+.clause-type-2 {
+  text-align: center;
+}
+
+.modified {
+  background: #fff8e1;
+}
+
+.clause-editor {
+  display: block;
+  width: 100%;
+  min-height: 62px;
+  padding: 6px;
+  border: 1px solid #409eff;
+  resize: vertical;
+  font: inherit;
+}
+
+.calculated-field {
+  display: inline-block;
+  min-width: 2em;
+  border-bottom: 1px solid #606266;
+  text-align: center;
+}
+
+.field-highlight {
+  background: #e1f0ff;
+  border-color: #1976c4;
+}
+
+.prop-panel {
+  flex: 0 0 min(36%, 450px);
+  min-width: 270px;
+  max-height: 100%;
+  padding: 0 12px;
+  border-left: 1px solid #ebeef5;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block-start: 52px;
+
+  > .el-tabs,
+  ::v-deep .el-tabs__content {
+    height: auto;
+  }
+
+  ::v-deep .el-tabs__header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #fff;
+  }
+
+  ::v-deep .el-tab-pane {
+    padding-block-start: 12px;
+  }
+
+  .full-width {
+    width: 100%;
+  }
+}
+
+.contract-form {
+  ::v-deep .el-form-item {
+    margin-block-end: 14px;
+  }
+
+  ::v-deep .el-form-item__label {
+    padding-block: 8px;
+    line-height: 20px;
+  }
+}
+
+.readonly-properties {
+  h3 {
+    margin: 8px 0 0;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #ebeef5;
+    font-size: 15px;
+  }
+
+  dl {
+    margin: 0;
+  }
+}
+
+.readonly-property {
+  display: grid;
+  grid-template-columns: minmax(0, 8em) minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #ebeef5;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+
+  dt {
+    color: #606266;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.select-hint {
+  color: #606266;
+}
+
+@media (max-width: 760px) {
+  .container {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .draggable-group {
+    flex-flow: row wrap;
+    align-items: center;
+    padding: 0;
+  }
+
+  .contract-preview {
+    flex: none;
+    min-width: 0;
+    height: clamp(220px, 54vh, 480px);
+  }
+
+  .comparison-only .drop-list {
+    overscroll-behavior-y: auto;
+  }
+
+  .prop-panel {
+    flex: none;
+    min-width: 0;
+    max-height: none;
+    padding: 0;
+    border-left: 0;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 480px) {
+  .contract-form {
+    ::v-deep .el-form-item__label {
+      display: block;
+      float: none;
+      width: auto !important;
+      padding: 0 0 6px;
+      text-align: start;
+    }
+
+    ::v-deep .el-form-item__content {
+      margin-left: 0 !important;
+    }
+  }
+}
+</style>

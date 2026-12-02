@@ -4,7 +4,7 @@ const defaultServiceAddr = window.location.origin
 // socket连接地址
 const socketPort = '8888'
 // const defaultSocketServiceAddr = window.location.protocol + '//' + window.location.hostname + ':' + socketPort
-const defaultSocketServiceAddr ='http://192.168.31.145:8888'
+const defaultSocketServiceAddr = 'http://192.168.31.152:8888'
 // const defaultSocketServiceAddr ='http://222.185.238.28:8888'
 // eslint-disable-next-line no-unused-vars
 const CONFIG = {
@@ -13,7 +13,7 @@ const CONFIG = {
   // devBaseUrl: defaultServiceAddr, // 第一次执行参考以上备注
   // devBaseUrl: 'http://192.168.0.225:9995', // 第一次执行参考以上备注
   // devBaseUrl: 'http://222.185.238.28:9092',
-  devBaseUrl: 'http://192.168.31.145:9092',
+  devBaseUrl: 'http://192.168.31.152:9092',
   // jmreportUrl:'http://192.168.0.142:9092/jmreport',
   // aiUrl: 'http://192.168.0.18',
   exportUrl: defaultServiceAddr + '/framework/report/applyFile',

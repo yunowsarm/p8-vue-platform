@@ -1,14 +1,5 @@
 <template>
-  <form-list ref="form"
-             @rendered="rendered"
-             @saved="saved"
-             :data-source="dataSource"
-             :api="saveApi"
-             :is-custom-validate="true"
-             @custom-validate="customValidate"
-             :form="formData">
-  </form-list>
-
+  <form-list ref="form" @rendered="rendered" @saved="saved" :data-source="dataSource" :api="saveApi" :is-custom-validate="true" @custom-validate="customValidate" :form="formData"></form-list>
 </template>
 
 <script>
@@ -26,7 +17,7 @@ export default {
       }
     }
   },
-  data () {
+  data() {
     return {
       dialogpreviewHeight: 500,
       saveApi: 'relevanceContract.contractImport',
@@ -46,23 +37,21 @@ export default {
       modify: {}
     }
   },
-  mounted () {
-  },
+  mounted() {},
   methods: {
-    saved (res) { },
-    rendered () {
-    },
-    handleCancel () {
+    saved(res) {},
+    rendered() {},
+    handleCancel() {
       this.$emit('handleCancel')
     },
-    customValidate (saveParams) {
+    customValidate(saveParams) {
       if (saveParams.uploadFileJson.length > 0) {
         if (this.$route.name === 'paymentContract') {
           saveParams.type = '收款导入'
         } else {
           saveParams.type = '付款导入'
         }
-        saveParams.uploadFileJson.forEach(item => {
+        saveParams.uploadFileJson.forEach((item) => {
           item.aorName = item.aorName
           item.aorDetail = item.aorDetail
           item.taskId = item.taskId
@@ -71,7 +60,7 @@ export default {
           item.attFileName = item.fileName
           item.attFileType = item.fileType
           item.attConfidentialite = item.confidentialite
-        });
+        })
       }
       this.$refs.form.submitForm(saveParams, this.saveApi)
       this.$emit('close')

@@ -1,4 +1,4 @@
-<!-- 库存导出弹窗：按月份区间导出库存数据（布局参考 product/ContractManage/index.vue） -->
+<!-- 库存导出弹窗：按月份区间导出库存数据（布局参考 product/ContractManage/shared/ContractEditor.vue） -->
 <template>
   <list-layout :header-visible="false">
     <template #center>
