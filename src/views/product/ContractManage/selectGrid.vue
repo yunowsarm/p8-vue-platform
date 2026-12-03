@@ -82,7 +82,12 @@
             <ul v-if="selections.length" class="grid-editor__region-list">
               <li v-for="(selection, index) in selections" :key="selection.id || index" class="grid-editor__region" :class="{ 'grid-editor__region--active': activeIndex === index }">
                 <div class="grid-editor__region-line">
-                  <button type="button" class="grid-editor__region-label" :aria-pressed="activeIndex === index ? 'true' : 'false'" :disabled="!hasCanvas || Boolean(renameDraft)" @click="toggleRegion(index)">
+                  <button
+                    type="button"
+                    class="grid-editor__region-label"
+                    :aria-pressed="activeIndex === index ? 'true' : 'false'"
+                    :disabled="!hasCanvas || Boolean(renameDraft)"
+                    @click="toggleRegion(index)">
                     <span class="grid-editor__swatch" :style="{ backgroundColor: selection.color || regionColors[selection.type] }" aria-hidden="true"></span>
                     <span>
                       {{ regionName(selection) || '区域 ' + (index + 1) }}
@@ -94,7 +99,7 @@
                     <el-button type="text" size="small" class="grid-editor__delete" :disabled="!canEdit || hasDraft" @click="removeSelection(index)">删除</el-button>
                   </div>
                 </div>
-                <form v-if="renameDraft && renameDraft.selection === selection" class="grid-editor__rename" @submit.prevent="applyRename" @keydown.esc.stop.prevent="cancelRename">
+                <form v-if="renameDraft && renameDraft.selection === selection" class="grid-editor__rename" @submit.stop.prevent="applyRename" @keydown.esc.stop.prevent="cancelRename">
                   <input ref="renameInput" v-model="renameDraft.name" type="text" aria-label="标注名称" placeholder="请输入标注名称" />
                   <div class="grid-editor__region-actions">
                     <el-button size="small" @click="cancelRename">取消</el-button>

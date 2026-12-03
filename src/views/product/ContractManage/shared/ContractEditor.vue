@@ -40,6 +40,7 @@
                 ref="clauseEditor"
                 v-model="clause.item.content"
                 class="clause-editor"
+                :class="{ modified: clause.modified }"
                 aria-label="条款原文"
                 @blur="editingClause = null"
                 @keydown.esc.prevent="editingClause = null" />
@@ -275,7 +276,13 @@ export default {
       return !this.readOnly && !this.loading && !this.saving && !this.loadError
     },
     clauses() {
-      return this.items.map((item) => ({ item, parts: splitClause(item.content), modified: String(item.status) === '1' }))
+      return this.items.map((item) => {
+        const { originalClause } = item
+        const modified = originalClause
+          ? originalClause.modified || item.content !== originalClause.content || String(item.type) !== originalClause.type
+          : originalClause === null || String(item.status) === '1'
+        return { item, parts: splitClause(item.content), modified }
+      })
     },
     fields() {
       const fields = new Set()
@@ -339,6 +346,22 @@ export default {
     ensureClauses(items) {
       if (!Array.isArray(items) || !items.length) throw new Error('合同模板没有条款')
       return [...items].sort(compareClauseOrder).map((item) => ({ ...item, index: normalizeClauseIndex(item.index), renderKey: this.nextRenderKey++ }))
+    },
+    withOriginalClauses(items, templateByIndex = null) {
+      return items.map((item) => {
+        const original = templateByIndex ? templateByIndex.get(item.index) : item
+        const originalClause = original ? { content: original.content, type: String(original.type), modified: !templateByIndex && String(item.status) === '1' } : null
+        return { ...item, originalClause }
+      })
+    },
+    async loadOriginalClauses(templateKind) {
+      try {
+        const items = await this.$api['baseData.getTemplate']({ templateKind })
+        if (Array.isArray(items) && items.length) return new Map(items.map((item) => [normalizeClauseIndex(item.index), item]))
+      } catch {
+        // Saved clauses can still be edited when the original template is unavailable.
+      }
+      return null
     },
     async getContractForm(record) {
       const form = contractFormFromRecord(record)
@@ -420,7 +443,7 @@ export default {
               if (this.boundLease.values[field] != null) values[field] = this.boundLease.values[field]
             })
           }
-          this.$set(this.drafts, kind, { items: this.ensureClauses(items), attributes: { code: '', company }, values })
+          this.$set(this.drafts, kind, { items: this.withOriginalClauses(this.ensureClauses(items)), attributes: { code: '', company }, values })
         }
         const draft = this.drafts[kind]
         this.items = draft.items
@@ -449,8 +472,9 @@ export default {
         const items = this.ensureClauses(await this.$api[clauseApi]({ code: form.code }))
         const kind = [form.templateKind, items[0].templateKind].find((value) => TEMPLATE_KINDS.includes(value)) || DEFAULT_TEMPLATE_KIND
         if (!kind.endsWith('_' + this.contractType)) throw new Error('该合同与当前页面的类型不匹配')
+        const originalClauses = this.readOnly ? null : await this.loadOriginalClauses(kind)
         this.templateKind = kind
-        this.items = items
+        this.items = this.readOnly ? items : this.withOriginalClauses(items, originalClauses)
         this.contractAttribute = { code: form.code, company: form.company }
         this.values = form.values
         this.boundLease = form.parentLease || null
@@ -599,7 +623,7 @@ export default {
       order.updates.forEach(({ item, index }) => {
         item.index = index
       })
-      const item = { index: order.index, renderKey: this.nextRenderKey++, content: '', type: 1, section: (neighbor && neighbor.section) || 'body' }
+      const item = { index: order.index, renderKey: this.nextRenderKey++, content: '', type: 1, section: (neighbor && neighbor.section) || 'body', status: 1 }
       this.items.splice(position, 0, item)
       this.selectClause(item)
       this.editClause(item)
@@ -893,6 +917,7 @@ export default {
 
 .clause-editor {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   min-height: 62px;
   padding: 6px;
