@@ -796,7 +796,7 @@ export default {
           intendedSpace: { 1: '独立办公室', 2: '研发办公', 3: '企业总部', 4: '轻型生产', 5: '配套商业' },
           requiredArea: { 1: '100㎡以内', 2: '100–200㎡', 3: '201–500㎡以内', 4: '500–1,000㎡', 5: '1,000㎡以上' }
         },
-        defaultForm: { sourceType: 'ONLINE_INQUIRY' },
+        defaultForm: { status: 0, sourceType: 'ONLINE_INQUIRY' },
         formFromRecord: (record) => {
           const form = Object.assign({}, record)
           leadFields.forEach((field) => {
@@ -831,14 +831,15 @@ export default {
             'status'
           ]
           return mainTableFields.reduce((result, key) => {
-            if (payload[key] !== undefined && payload[key] !== '') {
-              result[key] = key === 'checkinTime' ? `${this.formatDate(payload[key])} 00:00:00` : payload[key]
+            const value = payload[key]
+            if (value != null && value !== '') {
+              result[key] = key === 'checkinTime' ? `${this.formatDate(value)} 00:00:00` : value
             }
             return result
           }, {})
         },
         statusOptions: ['待分配', '已分配'],
-        fields: leadFields
+        fields: this.editingId ? leadFields : leadFields.map((field) => ({ ...field, required: field.key === 'enterprise' }))
       }
     },
     permissions() {
