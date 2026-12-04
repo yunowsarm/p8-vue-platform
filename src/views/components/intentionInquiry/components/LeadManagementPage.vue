@@ -1108,7 +1108,7 @@ export default {
       return String(status ?? '').trim() === '等待审批' && !this.isInvalidLead(record) && !this.isSignedLead(record)
     },
     canStartSigning(record) {
-      return record.id != null && record.id !== '' && !record.leaseContractId && !this.isInvalidLead(record) && !this.isSignedLead(record) && !this.isWaitingForContractApproval(record)
+      return this.isUser && record.id != null && record.id !== '' && !record.leaseContractId && !this.isInvalidLead(record) && !this.isSignedLead(record) && !this.isWaitingForContractApproval(record)
     },
     startSigning(record) {
       this.$router.push({ path: '/zulinhetongguanli/LeaseContract', query: { receptionId: String(record.id) } })
