@@ -121,6 +121,7 @@ function dateText(value) {
 export function contractFormFromRecord(record = {}) {
   const templateValues = parseTemplateValues(recordField(record, 'templateValues'))
   const templateKind = recordField(record, 'templateKind')
+  const receptionId = recordField(record, 'receptionId')
   const values = {}
   Object.keys(FIELD_DEFINITIONS).forEach((field) => {
     if (field === 'code' || field === 'company') return
@@ -140,6 +141,7 @@ export function contractFormFromRecord(record = {}) {
     code: String(recordField(record, 'code') ?? recordField(record, 'contractCode') ?? ''),
     company: String(recordField(record, 'relativePerson') ?? recordField(record, 'company') ?? ''),
     templateKind: TEMPLATE_KINDS.includes(templateKind) ? templateKind : '',
+    receptionId: receptionId == null ? undefined : String(receptionId),
     values
   }
 }

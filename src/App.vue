@@ -9,6 +9,7 @@
 import axios from 'axios'
 import { mapGetters } from 'vuex'
 import { io } from 'socket.io-client'
+import { PARK_AGENT_ENABLED } from '@/config/settings'
 
 export default {
   name: 'App',
@@ -25,7 +26,7 @@ export default {
     ...mapGetters(['token', 'userId', 'userInfo', 'isMobile']),
     showParkAgent() {
       const path = this.$route.path.toLowerCase()
-      return Boolean(this.token && this.userInfo?.id && !['/login', '/loginnew', '/loginhome', '/maintain', '/qrcodescanner', '/modify-password'].includes(path))
+      return Boolean(PARK_AGENT_ENABLED && this.token && this.userInfo?.id && !['/login', '/loginnew', '/loginhome', '/maintain', '/qrcodescanner', '/modify-password'].includes(path))
     }
   },
   watch: {

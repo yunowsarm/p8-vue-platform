@@ -2,6 +2,8 @@
 
 浮窗由 `src/App.vue` 加载。P8 页面通过现有的 `$api` 和 P8 登录态调用同源 `/api/park-agent/v1/sessions`。
 
+浮窗默认隐藏。将 `public/static/config.js`（部署后的 `static/config.js`）中的 `parkAgentEnabled` 设为 `true`，刷新页面后，登录用户即可在支持的页面看到浮窗。
+
 ## 本机联调
 
 智能体独立运行在 `127.0.0.1:8000`。在 P8 项目的 `.env.development.local` 中填入 `PARK_AGENT_LOCAL_ENV_FILE=D:/wujie/agent/.env`，重启 `npm run dev`。在本机通过 `http://127.0.0.1:3001` 打开 P8 即可联调。开发代理默认接受本机的同源助手请求，并在服务端读取智能体调用 Token。配置 P8 登录核验后，本机浏览器也可通过本机的局域网 IPv4 地址使用助手。

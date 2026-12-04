@@ -66,10 +66,17 @@
         <el-table-column label="企业名称" min-width="160" show-overflow-tooltip>
           <template slot-scope="scope">
             <div class="lead-enterprise-cell">
-              <span>{{ scope.row.enterprise || '-' }}</span>
+              <div class="lead-enterprise-cell__heading">
+                <span class="lead-enterprise-cell__name">{{ scope.row.enterprise || '-' }}</span>
+                <el-button v-if="canStartSigning(scope.row)" class="lead-enterprise-cell__sign" size="mini" @click.stop="startSigning(scope.row)">
+                  去签约
+                  <i class="el-icon-arrow-right" aria-hidden="true"></i>
+                </el-button>
+                <el-tag v-else-if="isWaitingForContractApproval(scope.row)" type="warning" size="mini" class="lead-enterprise-cell__pending">等待审批</el-tag>
+              </div>
               <div class="lead-enterprise-cell__tags">
                 <el-tag v-if="isInvalidLead(scope.row)" type="danger" size="mini" effect="plain">无效线索</el-tag>
-                <el-tag v-else-if="hasLatestLeadStatus(scope.row, 'CONTRACT_SIGNED')" size="mini" class="lead-enterprise-badge lead-enterprise-badge--signed">已签约</el-tag>
+                <el-tag v-else-if="isSignedLead(scope.row)" size="mini" class="lead-enterprise-badge lead-enterprise-badge--signed">已签约</el-tag>
                 <template v-else>
                   <el-tag v-if="isCustomerLevel(scope.row, 'A')" size="mini" class="lead-enterprise-badge lead-enterprise-badge--priority">最高优先级客户</el-tag>
                   <el-tag v-if="isCustomerLevel(scope.row, 'B')" size="mini" class="lead-enterprise-badge lead-enterprise-badge--key">重点客户</el-tag>
@@ -270,7 +277,16 @@
       </div>
     </el-dialog>
 
-    <el-dialog title="线索跟进" :visible.sync="followUpVisible" width="760px" top="5vh" append-to-body :close-on-click-modal="false" @closed="resetFollowUp">
+    <el-dialog
+      title="线索跟进"
+      :visible.sync="followUpVisible"
+      custom-class="lead-follow-up-dialog"
+      width="760px"
+      top="16px"
+      append-to-body
+      destroy-on-close
+      :close-on-click-modal="false"
+      @closed="resetFollowUp">
       <el-form ref="followUpForm" :model="followUpForm" :rules="followUpRules" label-width="112px" @submit.native.prevent>
         <div class="lead-follow-up-form">
           <el-form-item label="跟进方式" prop="followUpMethod">
@@ -294,7 +310,7 @@
           </el-form-item>
           <el-form-item label="线索状态" prop="leadStatus">
             <el-select v-model="followUpForm.leadStatus" placeholder="请选择更新后的线索状态" style="width: 100%">
-              <el-option v-for="item in leadStatusOptions" :key="item.value" :label="item.label" :value="item.value" />
+              <el-option v-for="item in followUpStatusOptions" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </el-form-item>
           <el-form-item label="下次跟进时间" prop="nextFollowUpTime">
@@ -306,20 +322,52 @@
           <el-form-item label="下次跟进事项" class="lead-follow-up-form__wide">
             <el-input v-model.trim="followUpForm.nextFollowUpTask" type="textarea" :rows="2" placeholder="建议填写后续待办事项" />
           </el-form-item>
-          <el-form-item label="意向面积（㎡）">
-            <el-input v-model="followUpForm.expectedArea" type="number" min="0" placeholder="选填" />
+          <el-form-item label="房屋类别" prop="premisesType" class="lead-follow-up-form__wide">
+            <el-select v-model="followUpForm.premisesType" clearable placeholder="请选择房屋类别" style="width: 100%" @change="changeFollowUpPremises">
+              <el-option v-for="option in followUpPremisesOptions" :key="option.value" :label="option.label" :value="option.value" />
+            </el-select>
           </el-form-item>
-          <el-form-item label="意向区域/楼栋">
-            <el-input v-model.trim="followUpForm.preferredLocation" placeholder="选填" />
-          </el-form-item>
-          <el-form-item label="预算/租金">
-            <el-input v-model="followUpForm.budget" type="number" min="0" placeholder="选填" />
-          </el-form-item>
-          <el-form-item label="拟入驻时间">
-            <el-date-picker v-model="followUpForm.expectedMoveInDate" type="date" value-format="yyyy-MM-dd" placeholder="选填" style="width: 100%" />
-          </el-form-item>
-          <el-form-item label="行业类型">
-            <el-input v-model.trim="followUpForm.industry" placeholder="选填" />
+          <el-form-item v-for="field in followUpRentalFields" :key="field.key" :label="field.label" :for="'follow-up-rental-' + field.key">
+            <el-cascader
+              v-if="field.key === 'rentalLocation'"
+              id="follow-up-rental-rentalLocation"
+              v-model="followUpFactoryPath"
+              :options="followUpFactoryLocations"
+              :props="{ value: 'ID', label: 'NAME' }"
+              :placeholder="followUpLocationLoading ? '正在加载楼栋' : '请选择楼栋、区域和楼层'"
+              clearable
+              filterable
+              style="width: 100%" />
+            <el-select
+              v-else-if="field.key === 'region'"
+              id="follow-up-rental-region"
+              v-model="followUpForm.region"
+              :loading="followUpLocationLoading"
+              placeholder="请选择16号楼区域"
+              clearable
+              filterable
+              style="width: 100%">
+              <el-option v-for="region in followUpOfficeRegions" :key="region.ID" :label="region.NAME" :value="region.ID" />
+            </el-select>
+            <el-date-picker
+              v-else-if="field.type === 'date'"
+              :id="'follow-up-rental-' + field.key"
+              v-model="followUpForm[field.key]"
+              type="date"
+              value-format="yyyy-MM-dd"
+              clearable
+              placeholder="选填"
+              style="width: 100%" />
+            <el-input
+              v-else
+              :id="'follow-up-rental-' + field.key"
+              v-model.trim="followUpForm[field.key]"
+              :type="field.type ? 'number' : 'text'"
+              :step="field.type === 'integer' ? 1 : 'any'"
+              min="0"
+              placeholder="选填">
+              <template v-if="field.unit" slot="append">{{ field.unit }}</template>
+            </el-input>
           </el-form-item>
           <business-attachment-field v-model="followUpForm.attachmentFiles" class="lead-follow-up-form__wide" label="附件" :limit="9" />
           <el-form-item label="遗留问题" class="lead-follow-up-form__wide">
@@ -411,6 +459,25 @@
 import BusinessAttachmentField from '@/components/business/record-fields/BusinessAttachmentField'
 import BusinessRecordField from '@/components/business/record-fields/BusinessRecordField'
 import recordManager from '@/features/_shared/record-management/recordManager'
+import { getOfficeRegions, loadContractLocationTree } from '@/views/product/ContractManage/shared/contractLocation'
+import { FIELD_DEFINITIONS } from '@/views/product/ContractManage/shared/contractTemplate'
+
+const FOLLOW_UP_PREMISES_OPTIONS = [
+  { value: 'office', label: '办公室' },
+  { value: 'factory', label: '厂房' }
+]
+const LEASE_FIELDS = ['rentalArea', 'startDate', 'endDate', 'rentPrice', 'totalRent']
+const FOLLOW_UP_RENTAL_KEYS = {
+  factory: ['rentalLocation', ...LEASE_FIELDS, 'rStartDate', 'rEndDate', 'termType', 'capacity', 'electrical', 'rentalFee'],
+  office: ['region', 'roomCode', ...LEASE_FIELDS, 'termType', 'electrical', 'tenantAddress', 'tenantPhone']
+}
+const FOLLOW_UP_LOCATION_KEYS = ['building', 'region', 'floor']
+const FOLLOW_UP_RENTAL_DEFINITIONS = {
+  ...FIELD_DEFINITIONS,
+  rentalLocation: { label: '租赁位置' },
+  region: { label: '租赁区域' },
+  termType: { ...FIELD_DEFINITIONS.termType, type: 'integer' }
+}
 
 export default {
   name: 'LeadManagementPage',
@@ -442,6 +509,8 @@ export default {
       followUpSubmitting: false,
       followUpRecord: null,
       followUpForm: this.emptyFollowUpForm(),
+      followUpLocationTree: [],
+      followUpLocationLoading: false,
       followUpDetailVisible: false,
       followUpDetailLoading: false,
       followUpDetail: null,
@@ -465,6 +534,14 @@ export default {
   mounted() {
     this.$nextTick(this.scheduleLeadTableScrollbar)
     window.addEventListener('resize', this.scheduleLeadTableScrollbar)
+  },
+  activated() {
+    if (!this._refreshLeadsOnActivation) return
+    this._refreshLeadsOnActivation = false
+    this.loadRecords()
+  },
+  deactivated() {
+    this._refreshLeadsOnActivation = true
   },
   beforeDestroy() {
     window.removeEventListener('resize', this.scheduleLeadTableScrollbar)
@@ -563,6 +640,9 @@ export default {
         { value: 'ON_HOLD', label: '暂缓跟进' }
       ]
     },
+    followUpStatusOptions() {
+      return this.leadStatusOptions.filter((item) => item.value !== 'CONTRACT_SIGNED')
+    },
     followUpRules() {
       return {
         followUpMethod: [{ required: true, message: '请选择跟进方式', trigger: 'change' }],
@@ -582,7 +662,43 @@ export default {
         { key: 'nextFollowUpTask', label: '下次跟进事项' }
       ]
     },
+    followUpPremisesOptions() {
+      return FOLLOW_UP_PREMISES_OPTIONS
+    },
+    followUpRentalFields() {
+      return this.rentalFieldsForPremises(this.followUpForm.premisesType)
+    },
+    followUpOfficeRegions() {
+      return getOfficeRegions(this.followUpLocationTree)
+    },
+    followUpFactoryLocations() {
+      return this.followUpLocationTree
+        .map(({ ID, NAME, children = [] }) => ({
+          ID,
+          NAME,
+          children: children
+            .filter((region) => region.children && region.children.length)
+            .map((region) => ({
+              ID: region.ID,
+              NAME: region.NAME,
+              children: region.children.map((floor) => ({ ID: floor.ID, NAME: floor.NAME }))
+            }))
+        }))
+        .filter((building) => building.children.length)
+    },
+    followUpFactoryPath: {
+      get() {
+        return FOLLOW_UP_LOCATION_KEYS.map((key) => this.followUpForm[key]).filter(Boolean)
+      },
+      set(path) {
+        FOLLOW_UP_LOCATION_KEYS.forEach((key, index) => {
+          this.followUpForm[key] = (path && path[index]) || ''
+        })
+      }
+    },
     followUpDetailRequirementFields() {
+      const fields = this.rentalFieldsForPremises(this.followUpDetail && this.followUpDetail.premisesType)
+      if (fields.length) return [{ key: 'premisesType', label: '房屋类别' }, ...fields]
       return [
         { key: 'expectedArea', label: '意向面积（㎡）' },
         { key: 'preferredLocation', label: '意向区域/楼栋' },
@@ -859,11 +975,24 @@ export default {
         leadStatus: '',
         nextFollowUpTime: '',
         nextFollowUpTask: '',
-        expectedArea: '',
-        preferredLocation: '',
-        budget: '',
-        expectedMoveInDate: '',
-        industry: '',
+        premisesType: 'factory',
+        building: '',
+        region: '',
+        floor: '',
+        roomCode: '',
+        rentalArea: '',
+        startDate: '',
+        endDate: '',
+        rentPrice: '',
+        totalRent: '',
+        rStartDate: '',
+        rEndDate: '',
+        termType: '',
+        capacity: '',
+        electrical: '',
+        rentalFee: '',
+        tenantAddress: '',
+        tenantPhone: '',
         attachmentFiles: [],
         openIssues: '',
         supportNeeded: ''
@@ -883,22 +1012,50 @@ export default {
     followUpFormFromRecord(record) {
       const form = this.emptyFollowUpForm()
       const latestRecord = this.latestFollowUpRecord(record)
-      if (latestRecord) return Object.assign(form, this.followUpBasicValues(latestRecord))
+      if (latestRecord) {
+        Object.assign(form, this.followUpBasicValues(latestRecord), this.followUpRentalPayload(latestRecord))
+        if (form.leadStatus === 'CONTRACT_SIGNED') form.leadStatus = ''
+        return form
+      }
       return Object.assign(form, {
         contactPerson: (record && record.contactName) || '',
         intentLevel: 'E',
-        leadStatus: 'INITIAL_CONTACT',
-        expectedMoveInDate: this.followUpDateValue(record && record.checkinTime),
-        industry: record && record.industry ? this.formatValue(record.industry, 'industry') : ''
+        leadStatus: 'INITIAL_CONTACT'
       })
     },
     followUpBasicValues(record) {
-      const fieldNames = ['followUpMethod', 'contactPerson', 'contactTitle', 'intentLevel', 'leadStatus', 'expectedArea', 'preferredLocation', 'budget', 'industry', 'openIssues']
-      const values = fieldNames.reduce((result, key) => {
+      const fieldNames = ['followUpMethod', 'contactPerson', 'contactTitle', 'intentLevel', 'leadStatus', 'openIssues']
+      return fieldNames.reduce((result, key) => {
         if (record && record[key] !== undefined && record[key] !== null && record[key] !== '') result[key] = record[key]
         return result
       }, {})
-      values.expectedMoveInDate = this.followUpDateValue(record && record.expectedMoveInDate)
+    },
+    rentalFieldsForPremises(premisesType) {
+      if (!FOLLOW_UP_PREMISES_OPTIONS.some((option) => option.value === premisesType)) return []
+      return FOLLOW_UP_RENTAL_KEYS[premisesType].map((key) => ({ key, ...FOLLOW_UP_RENTAL_DEFINITIONS[key] }))
+    },
+    followUpRentalPayload(form) {
+      const fields = this.rentalFieldsForPremises(form.premisesType)
+      if (!fields.length) return {}
+      const values = { premisesType: form.premisesType }
+      fields.forEach(({ key, type }) => {
+        if (key === 'rentalLocation') {
+          if (FOLLOW_UP_LOCATION_KEYS.every((locationKey) => form[locationKey])) {
+            FOLLOW_UP_LOCATION_KEYS.forEach((locationKey) => {
+              values[locationKey] = String(form[locationKey])
+            })
+          }
+          return
+        }
+        const value = form[key]
+        if (value === '' || value == null) return
+        if (type === 'number' || type === 'integer') {
+          const number = Number(value)
+          if (Number.isFinite(number)) values[key] = number
+        } else {
+          values[key] = type === 'date' ? this.followUpDateValue(value) : String(value)
+        }
+      })
       return values
     },
     followUpDateValue(value) {
@@ -943,9 +1100,18 @@ export default {
           .toUpperCase() === level
       )
     },
-    hasLatestLeadStatus(record, status) {
-      const latestRecord = this.latestFollowUpRecord(record)
-      return Boolean(latestRecord && latestRecord.leadStatus === status)
+    isSignedLead(record) {
+      return this.followUpRecords(record).some((item) => ['CONTRACT_SIGNED', '签约落地'].includes(item?.leadStatus))
+    },
+    isWaitingForContractApproval(record) {
+      const status = record.contract_approval_status ?? record.contractApprovalStatus
+      return String(status ?? '').trim() === '等待审批' && !this.isInvalidLead(record) && !this.isSignedLead(record)
+    },
+    canStartSigning(record) {
+      return record.id != null && record.id !== '' && !record.leaseContractId && !this.isInvalidLead(record) && !this.isSignedLead(record) && !this.isWaitingForContractApproval(record)
+    },
+    startSigning(record) {
+      this.$router.push({ path: '/zulinhetongguanli/LeaseContract', query: { receptionId: String(record.id) } })
     },
     channelSourceLabel(record) {
       // if (record && record.referrer) return `客户转介绍：${record.referrerName || '-'}`
@@ -1009,17 +1175,28 @@ export default {
       this.followUpRecord = record
       this.followUpForm = this.followUpFormFromRecord(record)
       this.followUpVisible = true
+      if (this.followUpForm.premisesType) this.loadFollowUpLocations()
       this.$nextTick(() => this.$refs.followUpForm && this.$refs.followUpForm.clearValidate())
+    },
+    changeFollowUpPremises(premisesType) {
+      this.followUpFactoryPath = []
+      if (premisesType) this.loadFollowUpLocations()
     },
     resetFollowUp() {
       this.followUpRecord = null
       this.followUpForm = this.emptyFollowUpForm()
       this.followUpSubmitting = false
     },
-    optionalNumber(value) {
-      if (value === '' || value === null || value === undefined) return undefined
-      const number = Number(value)
-      return Number.isNaN(number) ? undefined : number
+    async loadFollowUpLocations() {
+      if (this.followUpLocationTree.length || this.followUpLocationLoading) return
+      this.followUpLocationLoading = true
+      try {
+        this.followUpLocationTree = await loadContractLocationTree(this.$api)
+      } catch (error) {
+        this.$message.error('楼栋、区域和楼层加载失败')
+      } finally {
+        this.followUpLocationLoading = false
+      }
     },
     followUpUploadFiles() {
       return (this.followUpForm.attachmentFiles || [])
@@ -1053,11 +1230,7 @@ export default {
         leadStatus: form.leadStatus,
         nextFollowUpTime: form.nextFollowUpTime ? this.formatDateTime(form.nextFollowUpTime) : undefined,
         nextFollowUpTask: form.nextFollowUpTask || undefined,
-        expectedArea: this.optionalNumber(form.expectedArea),
-        preferredLocation: form.preferredLocation || undefined,
-        budget: this.optionalNumber(form.budget),
-        expectedMoveInDate: form.expectedMoveInDate ? this.formatDateTime(form.expectedMoveInDate) : undefined,
-        industry: form.industry || undefined,
+        ...this.followUpRentalPayload(form),
         uploadFiles: this.followUpUploadFiles(),
         openIssues: form.openIssues || undefined,
         supportNeeded: form.supportNeeded || undefined
@@ -1067,11 +1240,33 @@ export default {
         return result
       }, {})
     },
+    followUpRentalError() {
+      const form = this.followUpForm
+      for (const { key, type, label } of this.followUpRentalFields) {
+        const value = form[key]
+        if (value === '' || value == null) continue
+        const number = Number(value)
+        if (type === 'number' && (!Number.isFinite(number) || number < 0)) return `${label}请填写非负数`
+        if (type === 'integer' && (!Number.isInteger(number) || number < 0)) return `${label}请填写非负整数`
+      }
+      if (form.premisesType && form.startDate && form.endDate && form.startDate > form.endDate) return '租赁开始时间不能晚于租赁结束时间'
+      if (form.premisesType === 'factory' && form.rStartDate && form.rEndDate && form.rStartDate > form.rEndDate) return '装修开始时间不能晚于装修结束时间'
+      return ''
+    },
     submitFollowUp() {
       this.$refs.followUpForm.validate(async (valid) => {
-        if (!valid || this.followUpSubmitting) return
+        if (!valid) {
+          this.$nextTick(() => this.$refs.followUpForm?.$el?.querySelector('.el-form-item.is-error')?.scrollIntoView({ block: 'nearest' }))
+          return
+        }
+        if (this.followUpSubmitting) return
         if (this.followUpForm.leadStatus === 'ON_HOLD' && !this.followUpForm.nextFollowUpTime) {
           this.$message.warning('暂缓跟进时必须填写下次跟进时间')
+          return
+        }
+        const rentalError = this.followUpRentalError()
+        if (rentalError) {
+          this.$message.warning(rentalError)
           return
         }
         try {
@@ -1094,12 +1289,16 @@ export default {
       if (!record || !record.id) return
       this.followUpDetail = record
       this.followUpDetailVisible = true
+      if (record.region) this.loadFollowUpLocations()
       const detailApi = this.api('queryRecordById')
       if (!detailApi) return
       this.followUpDetailLoading = true
       try {
         const detail = this.unwrap(await detailApi({ id: record.id }))
-        if (detail) this.followUpDetail = Object.assign({}, record, detail)
+        if (detail) {
+          this.followUpDetail = Object.assign({}, record, detail)
+          if (this.followUpDetail.region) this.loadFollowUpLocations()
+        }
       } catch (error) {
         this.$message.error('跟进记录详情加载失败')
       } finally {
@@ -1113,12 +1312,25 @@ export default {
       if (key === 'intentLevel') return this.intentLevelLabel(this.followUpDetail[key])
       if (key === 'leadStatus') return this.leadStatusLabel(this.followUpDetail[key])
       if (key === 'nextFollowUpTime') return this.formatDateTime(this.followUpDetail[key])
-      if (key === 'expectedMoveInDate') return this.formatDate(this.followUpDetail[key])
+      if (key === 'expectedMoveInDate' || FOLLOW_UP_RENTAL_DEFINITIONS[key]?.type === 'date') return this.formatDate(this.followUpDetail[key])
       const value = this.followUpDetail[key]
+      if (key === 'premisesType') return FOLLOW_UP_PREMISES_OPTIONS.find((option) => option.value === value)?.label || '-'
+      if (key === 'rentalLocation') {
+        let nodes = this.followUpLocationTree
+        const labels = FOLLOW_UP_LOCATION_KEYS.map((locationKey) => {
+          const id = this.followUpDetail[locationKey]
+          const node = nodes.find(({ ID }) => ID === String(id))
+          nodes = node?.children || []
+          return node?.NAME || id
+        })
+        return labels.filter(Boolean).join(' / ') || '-'
+      }
+      if (key === 'region' && value) return this.followUpOfficeRegions.find(({ ID }) => ID === String(value))?.NAME || value
       return value === undefined || value === null || value === '' ? '-' : value
     },
     hasFollowUpDetailValue(key) {
       if (!this.followUpDetail) return false
+      if (key === 'rentalLocation') return FOLLOW_UP_LOCATION_KEYS.some((locationKey) => this.hasFollowUpDetailValue(locationKey))
       const value = this.followUpDetail[key]
       return value !== undefined && value !== null && value !== ''
     },
@@ -1835,6 +2047,52 @@ export default {
   gap: 4px;
 }
 
+.lead-enterprise-cell__heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+
+  > .lead-enterprise-cell__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.lead-enterprise-cell__pending {
+  flex: none;
+}
+
+.el-button.lead-enterprise-cell__sign {
+  flex: none;
+  min-height: 24px;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid #bfdbfe;
+  border-radius: 4px;
+  background-color: #eff6ff;
+  color: #2563eb;
+  line-height: 14px;
+
+  .el-icon-arrow-right {
+    margin-left: 3px;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: #e8f3ff;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 1px;
+  }
+
+  &:active {
+    border-color: currentColor;
+  }
+}
+
 .lead-enterprise-cell__tags {
   display: flex;
   flex-wrap: wrap;
@@ -1896,6 +2154,45 @@ export default {
 </style>
 
 <style lang="scss">
+.lead-follow-up-dialog.el-dialog {
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100% - 32px);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+
+  > .el-dialog__header,
+  > .el-dialog__footer {
+    flex-shrink: 0;
+  }
+
+  > .el-dialog__body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 12px;
+  }
+
+  > .el-dialog__footer {
+    border-top: 1px solid #e6edf4;
+  }
+
+  @media (max-width: 520px) {
+    .el-form-item__label {
+      display: block;
+      float: none;
+      width: auto !important;
+      padding: 0 0 4px;
+      line-height: 1.5;
+      text-align: left;
+    }
+
+    .el-form-item__content {
+      margin-left: 0 !important;
+    }
+  }
+}
+
 .lead-follow-up-detail-drawer {
   .el-drawer__header {
     margin-bottom: 0;

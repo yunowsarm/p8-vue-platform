@@ -33,3 +33,7 @@ const loginCa = false
 const CHECK_PRODUCTION_ERROR_TIP = false
 // 聊天机器人
 const aiAssistant = false
+
+// 园区 AI 助理浮窗，设为 true 后刷新页面生效
+// eslint-disable-next-line no-unused-vars
+const parkAgentEnabled = false

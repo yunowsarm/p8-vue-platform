@@ -17,6 +17,9 @@ export const PLATFORM_PREFIX_NAME = 'P8V3.0-PLATFORM'
 // eslint-disable-next-line no-undef
 export const CA_LOGIN = loginCa
 
+// eslint-disable-next-line no-undef
+export const PARK_AGENT_ENABLED = typeof parkAgentEnabled !== 'undefined' && parkAgentEnabled === true
+
 const DEFAULT_CONFIG = {
   devBaseUrl: 'http://localhost:9090',
   prodBaseUrl: 'http://localhost:9090',

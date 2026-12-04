@@ -4,6 +4,14 @@ import createCrudModule from './_shared/createCrudModule'
 const receptionApi = createCrudModule('reception', '/jt/reception', '意向咨询')
 
 receptionApi.reception.push({
+  name: 'listSelectable',
+  method: 'GET',
+  path: '/jt/reception/listSelectable',
+  mockPath: '/jt/reception/listSelectable',
+  desc: '查询可关联租赁合同的线索'
+})
+
+receptionApi.reception.push({
   name: 'addRecord',
   method: 'POST',
   path: '/jt/reception/addRecord',
@@ -25,6 +33,14 @@ receptionApi.reception.push({
   path: '/jt/reception/queryRecordById',
   mockPath: '/jt/reception/queryRecordById',
   desc: '查询线索跟进记录详情'
+})
+
+receptionApi.reception.push({
+  name: 'queryByIdWithLatestRecord',
+  method: 'GET',
+  path: '/jt/reception/queryByIdWithLatestRecord',
+  mockPath: '/jt/reception/queryByIdWithLatestRecord',
+  desc: '查询线索及其最新跟进记录'
 })
 
 receptionApi.reception.push({
