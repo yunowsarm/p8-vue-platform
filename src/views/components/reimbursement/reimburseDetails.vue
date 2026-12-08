@@ -19,13 +19,23 @@
         </div>
         <div class="search-card-body">
           <el-form :model="searchForm" ref="searchForm" size="small" label-position="right" label-width="80px" inline class="reimburse-details-search underline-form">
+            <el-form-item label="报销单号" prop="reimbursementNo">
+              <el-input v-model.trim="searchForm.reimbursementNo" placeholder="请输入报销单号" clearable style="width: 240px" />
+            </el-form-item>
+
+            <el-form-item label="费用状态" prop="expenseStatus">
+              <el-select v-model="searchForm.expenseStatus" placeholder="请选择费用状态" multiple collapse-tags clearable style="width: 240px">
+                <el-option v-for="status in expenseStatusOptions" :key="status.value" :label="status.label" :value="status.value" />
+              </el-select>
+            </el-form-item>
+
             <el-form-item label="项目" prop="projectId">
               <el-select v-model="searchForm.projectId" placeholder="请选择项目" multiple collapse-tags clearable filterable style="width: 240px" @visible-change="onProjectSelectVisible">
                 <el-option v-for="item in projectOptions" :key="item.id" :label="item.cmeaning" :value="item.id" />
               </el-select>
             </el-form-item>
 
-            <el-form-item label="费用分类" prop="classification">
+            <!-- <el-form-item label="费用分类" prop="classification">
               <el-select
                 ref="categorySelect"
                 v-model="searchForm.classification"
@@ -50,7 +60,7 @@
                     @check="handleCategoryTreeCheck" />
                 </el-option>
               </el-select>
-            </el-form-item>
+            </el-form-item> -->
 
             <el-form-item label="部门" prop="dept">
               <el-select
@@ -87,7 +97,7 @@
         </div>
         <div class="search-card-footer">
           <el-button size="small" @click="handleReset">重置</el-button>
-          <el-button type="primary" size="small" icon="el-icon-search" @click="handleSearch">查询</el-button>
+          <el-button type="primary" size="small" icon="el-icon-search" @click="handleSearch(1)">查询</el-button>
         </div>
       </div>
     </div>
@@ -156,11 +166,19 @@ export default {
       searchExpanded: false,
       projectLoaded: false,
       searchForm: {
+        reimbursementNo: '',
+        expenseStatus: [],
         projectId: [], // 项目id，多选
         classification: [], // 费用分类id，多选
         dept: [], // 部门id，多选
         dateRange: [] // 费用发生时间范围 [beginDate, endDate]
       },
+      expenseStatusOptions: [
+        { label: '未审批', value: 0 },
+        { label: '审批中', value: 1 },
+        { label: '通过', value: 2 },
+        { label: '未通过', value: 3 }
+      ],
       projectOptions: [],
       categoryOptions: [],
       categoryTreeProps: {
@@ -186,6 +204,13 @@ export default {
   computed: {
     searchSummary() {
       const parts = []
+      if (this.searchForm.reimbursementNo) {
+        parts.push(`报销单号：${this.searchForm.reimbursementNo}`)
+      }
+      if (this.searchForm.expenseStatus.length) {
+        const labels = this.searchForm.expenseStatus.map((value) => this.getLabelByValue(value, this.expenseStatusOptions))
+        parts.push(`费用状态：${labels.join('、')}`)
+      }
       if (this.searchForm.projectId && this.searchForm.projectId.length) {
         const labels = this.searchForm.projectId.map((v) => this.getLabelByValue(v, this.projectOptions))
         parts.push(`项目：${labels.join('、')}`)
@@ -424,8 +449,8 @@ export default {
       this.searchExpanded = !this.searchExpanded
     },
     buildSearchParams() {
-      const { projectId, classification, dept, dateRange } = this.searchForm
-      const params = {}
+      const { reimbursementNo, expenseStatus, projectId, classification, dept, dateRange } = this.searchForm
+      const params = { reimbursementNo, expenseStatus }
 
       // 部门id，多选，传数组（没有选择时传空数组）
       params.dept = dept && dept.length ? dept : []
@@ -444,12 +469,16 @@ export default {
 
       return params
     },
-    handleSearch() {
+    handleSearch(page = this.pagination.current) {
       this.searchExpanded = false
+      this.pagination.current = page
       this.loading = true
 
+      const selectedFilters = Object.entries(this.buildSearchParams()).filter(([, value]) => {
+        return Array.isArray(value) ? value.length > 0 : value != null && value !== ''
+      })
       const params = {
-        ...this.buildSearchParams(),
+        ...Object.fromEntries(selectedFilters),
         page: this.pagination.current,
         size: this.pagination.size
       }
@@ -495,17 +524,16 @@ export default {
       this.searchForm.dateRange = []
       this.selectedCategoryNodes = []
       this.selectedDeptNodes = []
-      this.handleSearch()
+      this.handleSearch(1)
     },
     handleSizeChange(val) {
       this.pagination.size = val
-      this.pagination.current = 1
-      this.handleSearch()
+      this.handleSearch(1)
     },
     handleCurrentChange(val) {
-      this.pagination.current = val
-      console.log('当前页码', val)
-      this.handleSearch()
+      if (val !== this.pagination.current) {
+        this.handleSearch(val)
+      }
     },
     getLabelByValue(value, options) {
       const item = options.find((opt) => opt.id === value || opt.value === value)
@@ -697,8 +725,8 @@ export default {
     margin-bottom: 18px;
   }
 
-  // select 下划线样式
-  ::v-deep .el-select {
+  // 输入框和选择框下划线样式
+  ::v-deep .el-input {
     .el-input__inner {
       border: none;
       border-bottom: 1px solid #dcdfe6;
