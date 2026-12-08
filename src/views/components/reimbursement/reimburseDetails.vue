@@ -176,7 +176,7 @@ export default {
       expenseStatusOptions: [
         { label: '未审批', value: 0 },
         { label: '审批中', value: 1 },
-        { label: '通过', value: 2 },
+        { label: '已通过', value: 2 },
         { label: '未通过', value: 3 }
       ],
       projectOptions: [],
@@ -450,21 +450,15 @@ export default {
     },
     buildSearchParams() {
       const { reimbursementNo, expenseStatus, projectId, classification, dept, dateRange } = this.searchForm
-      const params = { reimbursementNo, expenseStatus }
+      const filters = { reimbursementNo, expenseStatus, dept, classification, projectId }
+      const selectedFilters = Object.entries(filters).filter(([, value]) => {
+        return Array.isArray(value) ? value.length > 0 : value != null && value !== ''
+      })
+      const params = Object.fromEntries(selectedFilters)
 
-      // 部门id，多选，传数组（没有选择时传空数组）
-      params.dept = dept && dept.length ? dept : []
-      // 费用分类id，多选，传数组（没有选择时传空数组）
-      params.classification = classification && classification.length ? classification : []
-      // 项目id，多选，传数组（没有选择时传空数组）
-      params.projectId = projectId && projectId.length ? projectId : []
-      // 时间范围（没有选择时传空字符串）
       if (dateRange && dateRange.length === 2) {
         params.beginDate = dateRange[0] + ' 00:00:00'
         params.endDate = dateRange[1] + ' 23:59:59'
-      } else {
-        params.beginDate = ''
-        params.endDate = ''
       }
 
       return params
@@ -474,11 +468,8 @@ export default {
       this.pagination.current = page
       this.loading = true
 
-      const selectedFilters = Object.entries(this.buildSearchParams()).filter(([, value]) => {
-        return Array.isArray(value) ? value.length > 0 : value != null && value !== ''
-      })
       const params = {
-        ...Object.fromEntries(selectedFilters),
+        ...this.buildSearchParams(),
         page: this.pagination.current,
         size: this.pagination.size
       }
