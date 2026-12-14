@@ -1,8 +1,5 @@
 <template>
   <div class="house-resource-manage">
-    <div class="house-resource-manage__header">
-      <div class="house-resource-manage__title">{{ pageTitle }}</div>
-    </div>
     <!-- 顶部统计 -->
     <!-- <div class="house-resource-manage__stats">
       <div v-for="(item, index) in statCards" :key="index" class="house-resource-manage__stat-card">
@@ -11,27 +8,52 @@
       </div>
     </div> -->
 
-    <!-- 搜索栏 -->
-    <div class="house-resource-manage__toolbar">
-      <div class="house-resource-manage__filters">
-        <el-select v-model="searchForm.parkId" placeholder="所属园区" clearable style="width: 200px">
-          <el-option v-for="item in parkOptions" :key="item.id" :label="item.parkName" :value="item.id" />
-        </el-select>
-        <!-- <el-input v-model="searchForm.buildingNo" placeholder="楼栋编号" clearable style="width: 180px" /> -->
-        <!-- <el-select v-model="searchForm.type" placeholder="房源类型" clearable style="width: 180px">
-          <el-option label="写字楼" value="写字楼" />
-          <el-option label="厂房" value="厂房" />
-        </el-select> -->
-        <el-button type="primary" icon="el-icon-search" @click="handleSearch">搜索</el-button>
-        <!-- <el-button icon="el-icon-refresh-right" @click="handleReset">重置</el-button> -->
+    <!-- 顶部信息 + 筛选 -->
+    <div class="house-resource-manage__panel">
+      <div class="house-resource-manage__header">
+        <div class="house-resource-manage__heading">
+          <div class="house-resource-manage__title">
+            <span class="house-resource-manage__title-text">{{ parkName }}</span>
+            <span class="house-resource-manage__title-tag">销控图</span>
+          </div>
+          <div class="house-resource-manage__subtitle">
+            共
+            <span class="house-resource-manage__subtitle-num">{{ buildingCount }}</span>
+            栋楼 ·
+            <span class="house-resource-manage__subtitle-num">{{ statusCounts[''] }}</span>
+            间房源
+          </div>
+        </div>
       </div>
-    </div>
 
-    <!-- 状态筛选 -->
-    <div class="house-resource-manage__status-tabs">
-      <div v-for="tab in statusTabs" :key="tab.value" class="house-resource-manage__status-tab" :class="{ 'is-active': activeStatus === tab.value }" @click="activeStatus = tab.value">
-        <span class="house-resource-manage__status-dot" :style="{ background: tab.color }" />
-        <span>{{ tab.label }}</span>
+      <div class="house-resource-manage__toolbar">
+        <div class="house-resource-manage__filters">
+          <el-select v-model="searchForm.parkId" placeholder="所属园区" clearable style="width: 220px">
+            <el-option v-for="item in parkOptions" :key="item.id" :label="item.parkName" :value="item.id" />
+          </el-select>
+          <!-- <el-input v-model="searchForm.buildingNo" placeholder="楼栋编号" clearable style="width: 180px" /> -->
+          <!-- <el-select v-model="searchForm.type" placeholder="房源类型" clearable style="width: 180px">
+            <el-option label="写字楼" value="写字楼" />
+            <el-option label="厂房" value="厂房" />
+          </el-select> -->
+          <el-button type="primary" icon="el-icon-search" @click="handleSearch">搜索</el-button>
+          <!-- <el-button icon="el-icon-refresh-right" @click="handleReset">重置</el-button> -->
+        </div>
+
+        <!-- 状态筛选 -->
+        <div class="house-resource-manage__legend">
+          <div
+            v-for="tab in statusTabs"
+            :key="tab.value"
+            class="house-resource-manage__legend-item"
+            :class="{ 'is-active': activeStatus === tab.value }"
+            :style="{ '--legend-color': tab.color, '--legend-bg': tab.bg, '--legend-border': tab.border }"
+            @click="activeStatus = tab.value">
+            <span class="house-resource-manage__legend-dot" />
+            <span class="house-resource-manage__legend-label">{{ tab.label }}</span>
+            <span class="house-resource-manage__legend-count">{{ statusCounts[tab.value] || 0 }}</span>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -39,10 +61,19 @@
     <div v-loading="loading" class="house-resource-manage__buildings">
       <div v-for="building in filteredBuildingList" :key="building.id" class="house-resource-manage__building">
         <div class="house-resource-manage__building-header">
-          <i class="el-icon-office-building" />
-          <span class="house-resource-manage__building-title">{{ building.buildingNo }}号楼</span>
-          <span class="house-resource-manage__building-sub">（{{ building.type || '-' }} / {{ building.floorCount }} / {{ building.totalArea }}㎡）</span>
-          <el-button type="text" size="mini" @click="handleBuildingDetail(building)">详情</el-button>
+          <span class="house-resource-manage__building-icon"><i class="el-icon-office-building" /></span>
+          <div class="house-resource-manage__building-info">
+            <div class="house-resource-manage__building-name">{{ building.buildingNo }}号楼</div>
+            <div class="house-resource-manage__building-meta">
+              <span v-if="building.type && building.type !== '-'" class="house-resource-manage__building-meta-item">{{ building.type }}</span>
+              <span class="house-resource-manage__building-meta-item">楼层 {{ building.floorCount }}</span>
+              <span class="house-resource-manage__building-meta-item">面积 {{ building.totalArea }}㎡</span>
+            </div>
+          </div>
+          <el-button class="house-resource-manage__building-link" type="text" @click="handleBuildingDetail(building)">
+            详情
+            <i class="el-icon-arrow-right" />
+          </el-button>
         </div>
         <div class="house-resource-manage__building-body">
           <div v-for="region in building.regions" :key="region.id" class="house-resource-manage__region">
@@ -50,20 +81,28 @@
             <div v-for="floor in region.floors" :key="floor.floorNo" class="house-resource-manage__floor">
               <div class="house-resource-manage__floor-label">{{ floor.floorNo }}层</div>
               <div class="house-resource-manage__rooms">
-                <div v-for="room in floor.rooms" :key="room.id" class="house-resource-manage__room" :class="[`is-${room.status}`]" @click="handleRoomClick(room)">
-                  <div class="house-resource-manage__room-no">{{ room.roomNo }}</div>
-                  <div class="house-resource-manage__room-area">{{ room.area }}㎡</div>
+                <div
+                  v-for="room in floor.rooms"
+                  :key="room.id"
+                  class="house-resource-manage__room"
+                  :class="[`is-${room.status}`]"
+                  :title="`${room.roomNo}｜${room.area}㎡`"
+                  @click="handleRoomClick(room)">
+                  <span class="house-resource-manage__room-no">{{ room.roomNo }}</span>
+                  <span class="house-resource-manage__room-area">{{ room.area }}㎡</span>
                 </div>
                 <div v-if="!floor.rooms.length" class="house-resource-manage__room is-empty" :class="[`is-${floor.status || 'idle'}`]" @click="handleEmptyRoomClick(floor)">
-                  <div class="house-resource-manage__room-no">-</div>
-                  <div class="house-resource-manage__room-area">0㎡</div>
+                  <span class="house-resource-manage__room-no">-</span>
+                  <span class="house-resource-manage__room-area">0㎡</span>
                 </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <el-empty v-if="!loading && !filteredBuildingList.length" description="暂无房源数据" />
+      <div v-if="!loading && !filteredBuildingList.length" class="house-resource-manage__empty">
+        <el-empty description="暂无房源数据" :image-size="120" />
+      </div>
     </div>
 
     <!-- 房间详情 -->
@@ -87,7 +126,11 @@
             <el-descriptions-item label="租金标准">{{ currentRoom.priceStandard || '-' }}</el-descriptions-item>
             <el-descriptions-item label="入驻企业">{{ currentRoom.tenant || '-' }}</el-descriptions-item>
             <el-descriptions-item label="关联合同编号">
-              {{ currentRoom.contractInfo && currentRoom.contractInfo.length ? currentRoom.contractInfo.map((item) => item.contractNo || item.contractCode || item.code || item.CODE || item.contractId).join('、') : '-' }}
+              {{
+                currentRoom.contractInfo && currentRoom.contractInfo.length
+                  ? currentRoom.contractInfo.map((item) => item.contractNo || item.contractCode || item.code || item.CODE || item.contractId).join('、')
+                  : '-'
+              }}
             </el-descriptions-item>
           </el-descriptions>
         </div>
@@ -132,10 +175,10 @@ export default {
         { label: '可售房源数(间)', value: '0' }
       ],
       statusTabs: [
-        { label: '全部', value: '', color: '#909399' },
-        // { label: '预定', value: 'reserved', color: '#e6a23c' },
-        { label: '待招商', value: 'idle', color: '#67c23a' },
-        { label: '签约', value: 'signed', color: '#409eff' }
+        { label: '全部', value: '', color: '#8a94a6', bg: '#f4f6f9', border: '#dfe3ea' },
+        // { label: '预定', value: 'reserved', color: '#b7791f', bg: '#fdf7ec', border: '#f6e3c2' },
+        { label: '待招商', value: 'idle', color: '#4e8b2f', bg: '#f2faec', border: '#d6ecbf' },
+        { label: '签约', value: 'signed', color: '#2f74c0', bg: '#eef6ff', border: '#cde3ff' }
       ],
       parkOptions: [],
       buildingList: [],
@@ -152,10 +195,30 @@ export default {
     }
   },
   computed: {
-    pageTitle() {
+    parkName() {
       const park = this.parkOptions.find((item) => String(item.id) === String(this.searchForm.parkId))
-      const parkName = park ? park.parkName : '园区'
-      return `${parkName} - 销控图`
+      return park ? park.parkName : '园区'
+    },
+    buildingCount() {
+      return this.buildingList.length
+    },
+    statusCounts() {
+      const counts = { '': 0, reserved: 0, idle: 0, signed: 0 }
+      const buildings = this.buildingList || []
+      buildings.forEach((building) => {
+        const regions = building.regions || []
+        regions.forEach((region) => {
+          const floors = region.floors || []
+          floors.forEach((floor) => {
+            const rooms = floor.rooms || []
+            rooms.forEach((room) => {
+              counts[''] += 1
+              if (counts[room.status] !== undefined) counts[room.status] += 1
+            })
+          })
+        })
+      })
+      return counts
     },
     filteredBuildingList() {
       if (!this.activeStatus) return this.buildingList
@@ -282,6 +345,7 @@ export default {
         floorNo: item.floorNo || item.floorName || item.FLOORNO || item.FLOORNAME || '-',
         floorId: item.floorId || item.FLOORID,
         buildingId: item.buildingId || item.BUILDINGID,
+        buildingNo: item.buildingNo || item.BUILDINGNO || '',
         regionId: item.regionId || item.REGIONID,
         regionName: item.regionName || item.REGIONNAME,
         area: item.area || item.buildingArea || item.AREA || 0,
@@ -314,14 +378,16 @@ export default {
     },
     getUniqueContractInfo(params) {
       const contracts = new Map()
-      params.filter((param) => param && (param.contractId || param.CONTRACTID)).forEach((param) => {
-        const contractId = param.contractId || param.CONTRACTID
-        const companyName = param.name || param.ENTERPRISE_FULLNAME || ''
-        const key = `${companyName}::${contractId}`
-        if (!contracts.has(key)) {
-          contracts.set(key, { ...param, contractId })
-        }
-      })
+      params
+        .filter((param) => param && (param.contractId || param.CONTRACTID))
+        .forEach((param) => {
+          const contractId = param.contractId || param.CONTRACTID
+          const companyName = param.name || param.ENTERPRISE_FULLNAME || ''
+          const key = `${companyName}::${contractId}`
+          if (!contracts.has(key)) {
+            contracts.set(key, { ...param, contractId })
+          }
+        })
       return Array.from(contracts.values())
     },
     normalizeResourceStatus(status) {
@@ -344,6 +410,7 @@ export default {
                 ...roomItem,
                 status: roomItem.status === undefined || roomItem.status === null ? floor.status : roomItem.status,
                 buildingId: building.id,
+                buildingNo: building.buildingNo,
                 regionId: region.id,
                 regionName: region.name,
                 floorId: floor.id,
@@ -671,36 +738,76 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+$panel-radius: 10px;
+$panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.05);
+
 .house-resource-manage {
   height: calc(100% - 30px);
   margin: 14px;
+  padding-bottom: 14px;
   overflow: auto;
   background: #f5f7fa;
+
+  // 顶部信息 + 筛选面板
+  &__panel {
+    margin-bottom: 16px;
+    overflow: hidden;
+    background: #fff;
+    border-radius: $panel-radius;
+    box-shadow: $panel-shadow;
+  }
 
   &__header {
     display: flex;
     align-items: center;
-    margin-bottom: 16px;
+    gap: 20px;
+    padding: 18px 22px 14px;
   }
 
-  &__back {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    color: #409eff;
-    font-size: 14px;
-    cursor: pointer;
-
-    &:hover {
-      color: #66b1ff;
-    }
+  &__heading {
+    min-width: 0;
   }
 
   &__title {
-    flex: 1;
-    margin-left: 16px;
-    color: #303133;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #1f2d3d;
     font-size: 18px;
+    font-weight: 600;
+    line-height: 1.4;
+    background: transparent;
+  }
+
+  &__title-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__title-tag {
+    flex-shrink: 0;
+    padding: 1px 10px;
+    color: #409eff;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    letter-spacing: 0.5px;
+    background: #ecf5ff;
+    border: 1px solid #d9ecff;
+    border-radius: 10px;
+  }
+
+  &__subtitle {
+    margin-top: 6px;
+    color: #8a94a6;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  &__subtitle-num {
+    margin: 0 3px;
+    color: #39435a;
     font-weight: 600;
   }
 
@@ -708,6 +815,17 @@ export default {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(220px, 0.8fr);
     gap: 20px;
+  }
+
+  &__detail-form {
+    :deep(.el-descriptions__body) {
+      border-radius: 6px;
+    }
+
+    :deep(.el-descriptions-item__label) {
+      color: #606a7b;
+      background: #fafbfc;
+    }
   }
 
   &__detail-attachment-title {
@@ -720,7 +838,7 @@ export default {
   &__status-value {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 12px;
   }
 
   &__detail-image {
@@ -731,6 +849,7 @@ export default {
     overflow: hidden;
     background: #f5f7fa;
     border: 1px solid #ebeef5;
+    border-radius: 6px;
 
     canvas {
       display: block;
@@ -745,6 +864,7 @@ export default {
     justify-content: center;
     min-height: 600px;
     background: #f5f7fa;
+    border-radius: 8px;
 
     canvas {
       display: block;
@@ -780,119 +900,241 @@ export default {
     font-weight: 600;
   }
 
+  // 筛选栏 + 状态图例
   &__toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    margin-bottom: 16px;
-    padding: 16px;
-    background: #fff;
-    border-radius: 8px;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding: 12px 22px;
+    background: #fbfcfe;
+    border-top: 1px solid #eef1f5;
   }
 
   &__filters {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-    flex-wrap: wrap;
-  }
 
-  &__status-tabs {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    margin-bottom: 16px;
-    padding: 12px 16px;
-    background: #fff;
-    border-radius: 8px;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
-  }
+    :deep(.el-input__inner) {
+      border-radius: 6px;
+    }
 
-  &__status-tab {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: #606266;
-    font-size: 14px;
-    cursor: pointer;
-
-    &.is-active {
-      color: #409eff;
-      font-weight: 600;
+    :deep(.el-button) {
+      border-radius: 6px;
     }
   }
 
-  &__status-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 2px;
+  &__legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
   }
 
+  &__legend-item {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 12px;
+    color: #606a7b;
+    font-size: 13px;
+    line-height: 1;
+    background: #fff;
+    border: 1px solid #e6e9ef;
+    border-radius: 15px;
+    cursor: pointer;
+    transition: color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
+    user-select: none;
+
+    &:hover {
+      color: var(--legend-color);
+      border-color: var(--legend-border);
+      box-shadow: 0 2px 8px rgba(17, 24, 39, 0.06);
+    }
+
+    &.is-active {
+      color: var(--legend-color);
+      font-weight: 600;
+      background: var(--legend-bg);
+      border-color: var(--legend-border);
+      box-shadow: 0 2px 8px rgba(17, 24, 39, 0.06);
+
+      .house-resource-manage__legend-count {
+        background: rgba(255, 255, 255, 0.9);
+      }
+    }
+  }
+
+  &__legend-dot {
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    background: var(--legend-color);
+    border-radius: 3px;
+  }
+
+  &__legend-count {
+    min-width: 16px;
+    margin-left: 6px;
+    padding: 0 5px;
+    color: var(--legend-color);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    text-align: center;
+    background: rgba(144, 147, 153, 0.12);
+    border-radius: 8px;
+  }
+
+  // 楼栋销控卡片
   &__buildings {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
+    align-items: start;
   }
 
   &__building {
-    background: #fff;
-    border-radius: 8px;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
     overflow: hidden;
+    background: #fff;
+    border-radius: $panel-radius;
+    box-shadow: $panel-shadow;
+    transition: box-shadow 0.25s ease;
+
+    &:hover {
+      box-shadow: 0 2px 4px rgba(17, 24, 39, 0.05), 0 10px 28px rgba(17, 24, 39, 0.08);
+    }
   }
 
   &__building-header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 14px 16px;
-    border-bottom: 1px solid #ebeef5;
+    gap: 12px;
+    padding: 14px 18px;
+    background: linear-gradient(180deg, #fafbfd 0%, #fff 100%);
+    border-bottom: 1px solid #eef1f5;
+  }
 
-    .el-button--text {
-      margin-left: auto;
+  &__building-icon {
+    display: flex;
+    flex: 0 0 34px;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    color: #409eff;
+    font-size: 17px;
+    background: linear-gradient(135deg, #eaf4ff 0%, #dbeafe 100%);
+    border-radius: 9px;
+  }
+
+  &__building-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__building-name {
+    overflow: hidden;
+    color: #1f2d3d;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__building-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 3px;
+    color: #98a1b0;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  &__building-meta-item {
+    & + & {
+      position: relative;
+      margin-left: 14px;
+
+      &::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: -8px;
+        width: 3px;
+        height: 3px;
+        background: #d3d9e2;
+        border-radius: 50%;
+        transform: translateY(-50%);
+      }
     }
   }
 
-  &__building-title {
-    color: #303133;
-    font-size: 16px;
-    font-weight: 600;
-  }
+  &__building-link {
+    flex-shrink: 0;
+    padding: 0;
+    color: #409eff;
+    font-size: 13px;
 
-  &__building-sub {
-    color: #909399;
-    font-size: 12px;
+    i {
+      margin-left: 2px;
+      font-size: 12px;
+      transition: transform 0.2s;
+    }
+
+    &:hover {
+      color: #66b1ff;
+
+      i {
+        transform: translateX(2px);
+      }
+    }
   }
 
   &__building-body {
-    padding: 12px 16px;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 16px;
+    gap: 16px 20px;
+    padding: 16px 18px 18px;
   }
 
   &__region {
     min-width: 0;
-    margin-bottom: 0;
-    padding-bottom: 0;
-    border-bottom: 0;
 
-    &:last-child {
-      margin-bottom: 0;
+    // 区域数为单数时，最后一个区域占满整行，避免右侧留白
+    &:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
     }
   }
 
   &__region-title {
-    margin-bottom: 8px;
-    color: #303133;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  &__floor {
     display: flex;
     align-items: center;
     margin-bottom: 10px;
+    color: #303133;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+
+    &::before {
+      content: '';
+      flex: 0 0 3px;
+      width: 3px;
+      height: 12px;
+      margin-right: 7px;
+      background: #c6d4e6;
+      border-radius: 2px;
+    }
+  }
+
+  &__floor {
+    margin-bottom: 14px;
 
     &:last-child {
       margin-bottom: 0;
@@ -900,77 +1142,167 @@ export default {
   }
 
   &__floor-label {
-    flex: 0 0 36px;
-    color: #606266;
-    font-size: 13px;
-    font-weight: 600;
+    display: inline-block;
+    max-width: 100%;
+    height: 22px;
+    margin-bottom: 6px;
+    padding: 0 8px;
+    overflow: hidden;
+    color: #7b8494;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 22px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    background: #f4f6f9;
+    border-radius: 4px;
   }
 
   &__rooms {
-    display: flex;
-    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 72px);
+    justify-content: start;
     gap: 8px;
   }
 
   &__room {
-    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
     min-width: 0;
-    padding: 8px 4px;
-    text-align: center;
-    border-radius: 4px;
-    border: 1px solid;
+    min-height: 44px;
+    padding: 6px 4px;
+    background: #f7f8fa;
+    border: 1px solid transparent;
+    border-radius: 6px;
     cursor: pointer;
-    transition: transform 0.15s;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
 
     &:hover {
-      transform: translateY(-2px);
+      transform: translateY(-1px);
     }
 
     &.is-reserved {
-      color: #e6a23c;
-      background: #fdf6ec;
-      border-color: #f5dab1;
+      background: #fdf7ec;
+      border-color: #f6e3c2;
+
+      .house-resource-manage__room-no {
+        color: #b7791f;
+      }
+
+      &:hover {
+        border-color: #e6a23c;
+        box-shadow: 0 4px 12px rgba(230, 162, 60, 0.18);
+      }
     }
 
     &.is-idle {
-      color: #67c23a;
-      background: #f0f9eb;
-      border-color: #c2e7b0;
+      background: #f2faec;
+      border-color: #d6ecbf;
+
+      .house-resource-manage__room-no {
+        color: #4e8b2f;
+      }
+
+      &:hover {
+        border-color: #67c23a;
+        box-shadow: 0 4px 12px rgba(103, 194, 58, 0.18);
+      }
     }
 
     &.is-signed {
-      color: #409eff;
-      background: #ecf5ff;
-      border-color: #b3d8ff;
+      background: #eef6ff;
+      border-color: #cde3ff;
+
+      .house-resource-manage__room-no {
+        color: #2f74c0;
+      }
+
+      &:hover {
+        border-color: #409eff;
+        box-shadow: 0 4px 12px rgba(64, 158, 255, 0.18);
+      }
     }
 
     &.is-empty {
+      background: #fbfcfd;
+      border: 1px dashed #e4e7ed;
       cursor: default;
+
+      .house-resource-manage__room-no,
+      .house-resource-manage__room-area {
+        color: #c0c4cc;
+        font-weight: 400;
+      }
 
       &:hover {
         transform: none;
+        box-shadow: none;
+        border-color: #e4e7ed;
       }
     }
   }
 
   &__room-no {
-    font-size: 13px;
+    max-width: 100%;
+    overflow: hidden;
+    color: #303133;
+    font-size: 12px;
     font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   &__room-area {
-    margin-top: 2px;
+    max-width: 100%;
+    overflow: hidden;
+    margin-top: 1px;
+    color: #8b95a5;
     font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
-  @media (max-width: 900px) {
-    &__buildings,
+  &__empty {
+    grid-column: 1 / -1;
+    padding: 40px 0;
+    background: #fff;
+    border-radius: $panel-radius;
+    box-shadow: $panel-shadow;
+  }
+
+  @media (max-width: 1100px) {
+    &__buildings {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 768px) {
+    &__header {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    &__toolbar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    &__legend {
+      margin-left: 0;
+    }
+
     &__building-body {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     &__detail {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }
