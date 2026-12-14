@@ -1,8 +1,17 @@
 <template>
   <div class="contract-comparison" aria-label="租赁和物业合同对比" role="region">
     <template v-if="contractRows.length === 1 && contractRows[0]">
+      <approval-summary class="approval" :lease="selectedLeaseResult && selectedLeaseResult.details" :property="selectedProperty" :row="contractRows[0]" />
       <contract-editor :key="leaseKey" class="comparison-pane" contract-type="lease" :row="contractRows" read-only compare-with-template @lease-details="updateLeaseDetails" />
-      <contract-editor v-if="propertyLink.id" :key="leaseKey + '-property-' + propertyLink.id" class="comparison-pane" contract-type="property" :row="propertyRows" read-only compare-with-template />
+      <contract-editor
+        v-if="propertyLink.id"
+        :key="leaseKey + '-property-' + propertyLink.id"
+        class="comparison-pane"
+        contract-type="property"
+        :row="propertyRows"
+        read-only
+        compare-with-template
+        @property-details="propertyResult = $event" />
       <section v-else class="missing-property" aria-label="物业合同正文">
         <h2>物业合同</h2>
         <p aria-live="polite">{{ propertyMessage }}</p>
@@ -13,6 +22,7 @@
 </template>
 
 <script>
+import ApprovalSummary from './shared/ApprovalSummary.vue'
 import ContractEditor from './shared/ContractEditor.vue'
 import { contractFormFromRecord, contractRecordId, propertyContractLink } from './shared/contractTemplate'
 
@@ -22,7 +32,7 @@ function leaseRecordKey(record) {
 
 export default {
   name: 'CompareContracts',
-  components: { ContractEditor },
+  components: { ContractEditor, ApprovalSummary },
   props: {
     row: {
       type: Array,
@@ -36,7 +46,7 @@ export default {
     beforehandParams: { type: Object, default: () => ({}) }
   },
   data() {
-    return { leaseResult: null }
+    return { leaseResult: null, propertyResult: null }
   },
   computed: {
     contractRows() {
@@ -56,6 +66,11 @@ export default {
       const rowLink = propertyContractLink(this.contractRows[0] || {})
       const detailLink = this.selectedLeaseResult?.details?.propertyLink
       return { id: rowLink.id || detailLink?.id, exists: detailLink?.exists ?? rowLink.exists }
+    },
+    selectedProperty() {
+      return this.propertyResult && leaseRecordKey(this.propertyResult.record) === this.leaseKey && this.propertyResult.record.propertyContractId === this.propertyLink.id
+        ? this.propertyResult.details
+        : null
     },
     propertyRows() {
       const record = this.contractRows[0] || {}
@@ -83,14 +98,18 @@ export default {
   box-sizing: border-box;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(420px, 1fr);
   gap: 12px;
   height: calc(100vh - 110px);
   max-height: 100%;
   min-height: 0;
   min-width: 0;
   padding: 8px 12px 12px;
-  overflow: hidden;
+  overflow-y: auto;
+}
+
+.approval {
+  grid-column: 1 / -1;
 }
 
 .comparison-pane {
@@ -140,7 +159,7 @@ export default {
 @media (max-width: 760px) {
   .contract-comparison {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
+    grid-template-rows: auto;
     grid-auto-rows: min(100%, clamp(240px, 65vh, 520px));
     overflow-y: auto;
     overscroll-behavior-y: contain;

@@ -13,33 +13,36 @@ export const FIELD_DEFINITIONS = {
   startDate: { label: '租赁开始时间', type: 'date' },
   endDate: { label: '租赁结束时间', type: 'date' },
   totalMonth: { label: '租期', unit: '月', type: 'integer' },
-  rentalDeposit: { label: '租赁保证金', unit: '元', type: 'number' },
-  rentPrice: { label: '租金单价', unit: '元/月/平方米', type: 'number' },
-  totalRent: { label: '每月租金合计', unit: '元', type: 'number' },
-  includingVat: { label: '含增值税租金', unit: '元', type: 'number' },
+  rentalDeposit: { label: '租赁保证金', required: true, unit: '元', type: 'number' },
+  rentPrice: { label: '租金单价', required: true, unit: '元/月/平方米', type: 'number' },
+  totalRent: { label: '每月租金合计', required: true, unit: '元', type: 'number' },
+  includingVat: { label: '增值税租金', required: true, unit: '元', type: 'number' },
   termType: { label: '租金结算周期', unit: '个月' },
   electrical: { label: '电容量合计', unit: 'KVA', type: 'number' },
   freeParking: { label: '免费车位', unit: '辆', type: 'integer' },
   rStartDate: { label: '装修开始时间', type: 'date' },
   rEndDate: { label: '装修结束时间', type: 'date' },
   riod: { label: '装修期', unit: '月', type: 'integer' },
-  capacity: { label: '免费供电容量', unit: 'KVA/m²', type: 'number' },
-  rentalFee: { label: '超出供电量费', unit: '元/KVA/年', type: 'number' },
+  capacity: { label: '免费供电容量标准', unit: 'KVA/m²', type: 'number' },
+  rentalFee: { label: '超出供电量费', required: true, unit: '元/KVA/年', type: 'number' },
   unitArea: { label: '停车标准', unit: '平方米', type: 'number' },
-  occupancyFee: { label: '永久设施搭建场地占用费标准', unit: '元/月/平方米', type: 'number' },
-  pFee: { label: '生产需要搭建场地占用费标准', unit: '元/月/平方米', type: 'number' },
-  rentalDepositPaid: { label: '已付保证金', unit: '元', type: 'numericText' },
-  rentalDepositBalance: { label: '保证金差额', unit: '元', type: 'numericText' },
+  occupancyFee: { label: '永久设施搭建场地占用费标准', required: true, unit: '元/月/平方米', type: 'number' },
+  pFee: { label: '生产需要搭建场地占用费标准', required: true, unit: '元/月/平方米', type: 'number' },
+  rentalDepositPaid: { label: '已付保证金', required: true, unit: '元', type: 'numericText' },
+  rentalDepositBalance: { label: '保证金差额', required: true, unit: '元', type: 'numericText' },
   signDate: { label: '签订日期', type: 'date' },
   tenantAddress: { label: '乙方地址' },
   tenantPhone: { label: '乙方电话' },
   mainContractCode: { label: '租赁主合同编号' },
   mainContractSignDate: { label: '租赁主合同签订日期', type: 'date' },
-  totalProperty: { label: '月物业费', unit: '元', type: 'number' },
-  totalSewage: { label: '月排污费', unit: '元', type: 'number' },
-  prepaidElectricity: { label: '预交电费', unit: '元', type: 'numericText' },
+  propertyPrice: { label: '物业费标准', required: true, unit: '元/月/平方米', type: 'number' },
+  sewagePrice: { label: '排污费标准', required: true, unit: '元/月/平方米', type: 'number' },
+  sewageDeposit: { label: '排污保证金', required: true, unit: '元', type: 'number' },
+  totalProperty: { label: '月物业费', required: true, unit: '元', type: 'number' },
+  totalSewage: { label: '月排污费', required: true, unit: '元', type: 'number' },
+  prepaidElectricity: { label: '预交电费', required: true, unit: '元', type: 'numericText' },
   tenantPostcode: { label: '乙方邮编' },
-  totalElevator: { label: '月客梯运行维护费', unit: '元', type: 'number' }
+  totalElevator: { label: '月客梯运行维护费', required: true, unit: '元', type: 'number' }
 }
 
 export const AMOUNT_SOURCE = {
@@ -81,7 +84,7 @@ export function splitClause(content) {
   return segments
 }
 
-function recordField(record, key) {
+export function recordField(record, key) {
   const legacyKey = key.replace(/[A-Z]/g, (character) => '_' + character).toUpperCase()
   return record[key] ?? record[legacyKey] ?? record[legacyKey.toLowerCase()]
 }

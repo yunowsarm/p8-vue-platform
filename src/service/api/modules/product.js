@@ -389,6 +389,13 @@ export const repositoryApi = {
       desc: '新建获取初始合同模版'
     },
     {
+      name: 'editContract',
+      method: 'POST',
+      path: '/jt/contract/edit',
+      mockPath: '/jt/contract/edit',
+      desc: '保存合同会签信息'
+    },
+    {
       name: 'buildTemplate',
       method: 'POST',
       path: '/jt/contract/buildTemplate',

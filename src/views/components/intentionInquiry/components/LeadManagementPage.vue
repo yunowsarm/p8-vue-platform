@@ -463,8 +463,8 @@ import { getOfficeRegions, loadContractLocationTree } from '@/views/product/Cont
 import { FIELD_DEFINITIONS } from '@/views/product/ContractManage/shared/contractTemplate'
 
 const FOLLOW_UP_PREMISES_OPTIONS = [
-  { value: 'office', label: '办公室' },
-  { value: 'factory', label: '厂房' }
+  { value: 'factory', label: '厂房' },
+  { value: 'office', label: '办公室' }
 ]
 const LEASE_FIELDS = ['rentalArea', 'startDate', 'endDate', 'rentPrice', 'totalRent']
 const FOLLOW_UP_RENTAL_KEYS = {

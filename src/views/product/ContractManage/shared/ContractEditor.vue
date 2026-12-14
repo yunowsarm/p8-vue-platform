@@ -163,7 +163,7 @@
                     @input="updateLocation"
                     @focus="locateFields(locationFields)" />
                 </el-form-item>
-                <el-form-item v-for="field in formFields" :key="field.key" :label="field.label" :for="'contract-attribute-' + field.key" :required="field.key === 'mainContractCode'">
+                <el-form-item v-for="field in formFields" :key="field.key" :label="field.label" :for="'contract-attribute-' + field.key" :required="field.key === 'mainContractCode' || field.required">
                   <el-date-picker
                     v-if="field.type === 'date'"
                     :id="'contract-attribute-' + field.key"
@@ -228,6 +228,14 @@ const receptionPremisesFields = {
   factory: [...locationFields, 'rStartDate', 'rEndDate', 'capacity', 'rentalFee'],
   office: ['region', 'roomCode', 'tenantAddress', 'tenantPhone']
 }
+const leaseCalculationFields = ['rentPrice', 'totalRent', 'includingVat', 'capacity', 'rentalFee', 'electrical']
+const feeFields = ['propertyPrice', 'totalProperty', 'sewagePrice', 'totalSewage', 'sewageDeposit']
+const areaCalculations = [
+  ['totalRent', 'rentPrice'],
+  ['electrical', 'capacity'],
+  ['totalProperty', 'propertyPrice'],
+  ['totalSewage', 'sewagePrice']
+]
 const inheritedFields = [...locationFields, 'roomCode', 'rentalArea', 'startDate', 'endDate', 'totalMonth']
 const propertyValueFields = [
   'mainContractCode',
@@ -336,11 +344,7 @@ export default {
     },
     fixedParkingValues() {
       if (this.contractType !== 'lease' || this.readOnly || this.row.length) return {}
-      const area = Number(this.values.rentalArea)
-      return {
-        unitArea: PARKING_UNIT_AREA,
-        freeParking: Number.isFinite(area) && area > 0 ? Math.max(1, Math.floor(area / PARKING_UNIT_AREA)) : ''
-      }
+      return { unitArea: PARKING_UNIT_AREA }
     },
     showReceptionPicker() {
       return !this.readOnly && this.contractType === 'lease' && (!this.isEditMode || (!this.row.length && Boolean(this.receptionId)))
@@ -368,6 +372,13 @@ export default {
         this.receptionFields.forEach((key) => {
           if (Object.prototype.hasOwnProperty.call(this.values, key)) fields.add(key)
         })
+      }
+      fields.add('rentalArea')
+      if (this.contractType === 'lease') {
+        leaseCalculationFields.forEach((key) => fields.add(key))
+        feeFields.forEach((key) => fields.delete(key))
+      } else {
+        feeFields.forEach((key) => fields.add(key))
       }
       return [...fields]
     },
@@ -400,7 +411,7 @@ export default {
   mounted() {
     this.loadContract()
     if (!this.readOnly || this.row.length === 1) {
-      this.getFloorData()
+      this._floorLoading = this.getFloorData()
       this._enterpriseLoading = this.getEnterpriseData()
     }
     const route = this.$route
@@ -532,6 +543,7 @@ export default {
       keys.forEach((key) => this.updateCalculatedFields(key))
       // 已采集的合计值优先于根据单价或供电容量推算的值。
       keys.forEach((key) => this.$set(this.values, key, leadValues[key]))
+      if (keys.includes('totalRent')) this.updateCalculatedFields('totalRent')
       this.receptionFill = Object.keys(this.values)
         .filter((key) => this.values[key] !== previousValues[key])
         .map((key) => ({ target: this.values, key, previous: previousValues[key], imported: this.values[key] }))
@@ -589,6 +601,7 @@ export default {
       const detailRecord = await queryContractRecord(this.$api, id)
       const detail = contractFormFromRecord(detailRecord)
       return {
+        source: detailRecord,
         code: detail.code || form.code,
         company: detail.company || form.company,
         templateKind: detail.templateKind || form.templateKind,
@@ -658,7 +671,7 @@ export default {
         if (!this.drafts[kind]) {
           const items = await this.$api['baseData.getTemplate']({ templateKind: kind })
           if (requestId !== this.requestId) return
-          const values = {}
+          const values = this.contractType === 'lease' ? { capacity: 0.05, rentalFee: 420 } : { propertyPrice: 3, sewageDeposit: 10000, sewagePrice: 0.65 }
           let company = ''
           if (this.boundLease) {
             company = this.boundLease.company
@@ -675,12 +688,29 @@ export default {
         this.items = draft.items
         this.contractAttribute = draft.attributes
         this.values = draft.values
+        this.fillMissingTotals()
         if (this.$refs.preview) this.$refs.preview.scrollTop = 0
       } catch (error) {
         if (requestId === this.requestId) this.loadError = this.requestError(error, '加载合同模板失败')
       } finally {
         if (requestId === this.requestId) this.loading = false
       }
+    },
+    resolveLeaseLabels({ labels, company, values }) {
+      this._enterpriseLoading.then(() => {
+        labels.company = this.companyList.find((option) => option.value === company)?.label || ''
+      })
+      this._floorLoading.then(() => {
+        const names = new Map()
+        const collect = (nodes) => {
+          nodes.forEach((node) => {
+            names.set(node.ID, node.NAME)
+            if (node.children) collect(node.children)
+          })
+        }
+        collect(this.floorTreeData)
+        labels.location = locationFields.map((key) => names.get(values[key]) || values[key])
+      })
     },
     async loadSavedContract() {
       this.loading = true
@@ -692,8 +722,12 @@ export default {
         const form = await this.getSavedContractForm(record)
         if (!form.code) throw new Error('合同编号不存在，无法加载编辑数据')
         if (form.templateKind && !form.templateKind.endsWith('_' + this.contractType)) throw new Error('该合同与当前页面的类型不匹配')
+        if (emitLeaseDetails) {
+          form.labels = { company: '', location: [] }
+          this.resolveLeaseLabels(form)
+        }
         details = form
-        if (emitLeaseDetails) this.$emit('lease-details', { record, details })
+        if (this.compareWithTemplate) this.$emit(emitLeaseDetails ? 'lease-details' : 'property-details', { record, details })
         const clauseApi = this.compareWithTemplate ? 'baseData.compareTemplate' : 'baseData.getTemplateNew'
         const items = this.ensureClauses(await this.$api[clauseApi]({ code: form.code }))
         const kind = [form.templateKind, items[0].templateKind].find((value) => TEMPLATE_KINDS.includes(value)) || DEFAULT_TEMPLATE_KIND
@@ -704,6 +738,7 @@ export default {
         this.contractAttribute = { code: form.code, company: form.company }
         if (this.contractType === 'lease') this.receptionId = form.receptionId || ''
         this.values = form.values
+        if (!this.readOnly) this.fillMissingTotals()
         this.boundLease = form.parentLease || null
       } catch (error) {
         this.loadError = this.requestError(error, '加载合同详情失败')
@@ -749,15 +784,33 @@ export default {
         })
       }
     },
+    fillMissingTotals() {
+      const missing = (key) => this.values[key] == null || this.values[key] === ''
+      areaCalculations.forEach(([total, standard]) => {
+        if (missing(total) && !missing(standard)) this.updateCalculatedFields(standard, this.values, total)
+      })
+      if (missing('includingVat') && !missing('totalRent')) this.updateCalculatedFields('totalRent')
+    },
     updateCalculatedFields(field, values = this.values, onlyField) {
-      const { startDate, endDate, rStartDate, rEndDate, rentalArea, rentPrice, capacity, unitArea } = values
+      const { startDate, endDate, rStartDate, rEndDate, rentalArea, unitArea } = values
       const shouldUpdate = (target, sources) => (!onlyField || target === onlyField) && sources.includes(field)
       if (shouldUpdate('totalMonth', ['startDate', 'endDate'])) this.updateMonths('totalMonth', startDate, endDate, values)
       if (shouldUpdate('riod', ['rStartDate', 'rEndDate'])) this.updateMonths('riod', rStartDate, rEndDate, values)
-      if (shouldUpdate('totalRent', ['rentalArea', 'rentPrice'])) this.updateCalculation('totalRent', rentalArea, rentPrice, (area, price) => (area * price).toFixed(2), values)
-      if (shouldUpdate('electrical', ['rentalArea', 'capacity'])) this.updateCalculation('electrical', rentalArea, capacity, (area, power) => (area * power).toFixed(2), values)
-      if (this.fixedParkingValues.unitArea === undefined && shouldUpdate('freeParking', ['rentalArea', 'unitArea'])) {
-        this.updateCalculation('freeParking', rentalArea, unitArea, (area, space) => (space > 0 ? Math.floor(area / space) : 0), values)
+      areaCalculations.forEach(([total, standard]) => {
+        if (this.contractType === 'lease' && feeFields.includes(total)) return
+        if (!shouldUpdate(total, ['rentalArea', standard])) return
+        if (values[standard] == null && field === 'rentalArea') return
+        this.updateCalculation(total, rentalArea, values[standard], (area, rate) => (area * rate).toFixed(2), values)
+      })
+      if (shouldUpdate('includingVat', ['totalRent', 'rentalArea', 'rentPrice']) && (field === 'totalRent' || values.rentPrice != null)) {
+        this.updateCalculation('includingVat', values.totalRent, 0.05, (rent, rate) => ((rent / 1.05) * rate).toFixed(2), values)
+      }
+      if (shouldUpdate('freeParking', ['rentalArea', 'unitArea'])) {
+        if (this.fixedParkingValues.unitArea) {
+          this.$set(values, 'freeParking', Number(rentalArea) > 0 ? Math.max(1, Math.floor(rentalArea / PARKING_UNIT_AREA)) : '')
+        } else {
+          this.updateCalculation('freeParking', rentalArea, unitArea, (area, space) => (space > 0 ? Math.floor(area / space) : 0), values)
+        }
       }
     },
     updateMonths(field, from, to, values) {
@@ -950,8 +1003,9 @@ export default {
       }
     },
     validateFields(values = this.values) {
-      this.formFields.forEach(({ key, type, label }) => {
+      this.formFields.forEach(({ key, type, label, required }) => {
         const value = String(values[key] ?? '').trim()
+        if (required && !value) throw new Error('请填写' + label)
         if (!value) return
         if (type === 'date' && !moment(value, 'YYYY-MM-DD', true).isValid()) throw new Error(label + '请填写有效日期（年-月-日）')
         if (['number', 'numericText', 'integer'].includes(type) && (!/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value)))) throw new Error(label + '请填写有效数字')

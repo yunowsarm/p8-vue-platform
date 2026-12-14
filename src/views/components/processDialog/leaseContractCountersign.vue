@@ -1,5 +1,19 @@
 <template>
-  <div v-loading="submitting" class="process-approve-dialog">
+  <div v-loading="submitting" class="lease-countersign">
+    <el-form v-if="isReady" class="approval-options" label-width="150px" @submit.native.prevent>
+      <el-form-item v-for="field in approvalFields" :key="field.key" :label="field.label" required>
+        <el-radio-group v-model="approval[field.key]">
+          <el-radio v-for="option in field.options" :key="option" :label="option">{{ option }}</el-radio>
+        </el-radio-group>
+        <el-input
+          v-if="field.key === 'dep_approval_timeliness' && isOtherTimeliness"
+          v-model="approval.CONTENT1"
+          class="timeliness-detail"
+          size="small"
+          aria-label="其他审批时效详情"
+          placeholder="请输入具体审批时效" />
+      </el-form-item>
+    </el-form>
     <el-alert v-if="selectionError || loadError" :title="selectionError || loadError" type="error" :closable="false">
       <el-button v-if="!selectionError && loadError" type="text" @click="fetchTaskDefinition">重新加载</el-button>
     </el-alert>
@@ -14,12 +28,13 @@
       <el-button @click="handleClose">取消</el-button>
       <el-button type="primary" :loading="submitting" @click="handleSubmit({})">提交</el-button>
     </div>
-    <div v-else v-loading="loading" class="process-approve-dialog__loading" element-loading-text="加载会签流程…" />
+    <div v-else v-loading="loading" class="lease-loading" element-loading-text="加载会签流程…" />
   </div>
 </template>
 
 <script>
 import { P8Form as FormList } from 'p8-components-ui'
+import { approvalFields, approvalValues } from '../../product/ContractManage/shared/approvalFields'
 import { contractFormFromRecord, contractRecordId, propertyContractLink, queryContractRecord } from '../../product/ContractManage/shared/contractTemplate'
 import processApproveMixin from './tools/processApproveMixin'
 
@@ -30,12 +45,17 @@ export default {
   data() {
     return {
       processDefinitionKey: 'leaseContractCountersign',
+      approvalFields,
+      approval: approvalValues({}),
       loadError: '',
       submitting: false,
       leaseProperty: null
     }
   },
   computed: {
+    isOtherTimeliness() {
+      return this.approval.dep_approval_timeliness === '其他'
+    },
     contractIds() {
       const record = this.row[0] || {}
       const leaseContractId = contractRecordId(record)
@@ -58,11 +78,10 @@ export default {
 
       try {
         const { leaseContractId } = this.contractIds
-        if (!this.contractIds.propertyContractId) {
-          const lease = await queryContractRecord(this.$api, leaseContractId)
-          if (contractFormFromRecord(lease).templateKind.endsWith('_property')) throw new Error('请选择一份租赁合同发起会签')
-          this.leaseProperty = { leaseContractId, id: propertyContractLink(lease).id }
-        }
+        const lease = await queryContractRecord(this.$api, leaseContractId)
+        this.approval = approvalValues(lease, this.row[0])
+        if (contractFormFromRecord(lease).templateKind.endsWith('_property')) throw new Error('请选择一份租赁合同发起会签')
+        this.leaseProperty = { leaseContractId, id: propertyContractLink(lease).id }
         const { propertyContractId } = this.contractIds
         if (!propertyContractId || propertyContractId === leaseContractId) throw new Error('当前租赁合同缺少有效的关联物业合同 ID')
         const response = await this.$api['PersonalProcessApproval.getTaskDefinition']({
@@ -96,8 +115,16 @@ export default {
       if (!this.isReady || this.submitting || this.selectionError) return
       const { leaseContractId, propertyContractId } = this.contractIds
       if (!propertyContractId || propertyContractId === leaseContractId) return
+      const missing = approvalFields.find((field) => !field.options.includes(this.approval[field.key]))
+      if (missing) return this.$message.warning('请选择' + missing.label)
+      const detail = this.isOtherTimeliness ? this.approval.CONTENT1.trim() : ''
+      if (this.isOtherTimeliness && !detail) return this.$message.warning('请输入具体审批时效')
       this.submitting = true
       try {
+        const saved = await this.$api['baseData.editContract']({ id: leaseContractId, ...this.approval, CONTENT1: detail })
+        if (saved == null || String(saved) === 'false' || String(saved.result) === 'false' || saved.success === false) {
+          throw new Error(saved?.message || saved?.resultMsg || '保存合同会签信息失败')
+        }
         const record = this.resolvedApproveInfoMap[0]
         const response = await this.$api['baseData.commitApprove']({
           businessId: [leaseContractId],
@@ -119,12 +146,68 @@ export default {
 }
 </script>
 
-<style lang="scss" src="./tools/processDialog.scss"></style>
+<style lang="scss">
+.el-dialog__wrapper.dragDialog:has(.lease-countersign) {
+  .el-dialog:not(.is-fullscreen) .el-dialog__body {
+    height: auto !important;
+    padding-bottom: 0;
+
+    .dialogBody {
+      height: auto !important;
+      max-height: 75vh;
+      overflow-y: auto;
+    }
+  }
+
+  .lease-countersign {
+    padding: 12px 8px 0;
+    .approval-options {
+      padding: 0 10px;
+      border-bottom: 1px solid #ebeef5;
+      .el-form-item {
+        margin-bottom: 8px;
+      }
+    }
+    .el-select {
+      width: 100%;
+    }
+    .formList.el-form {
+      height: auto !important;
+      > .el-row.existBtn:first-child {
+        height: auto;
+        overflow: visible;
+        padding-bottom: 0;
+      }
+      // P8Form 为绝对定位的按钮生成了透明占位行，按钮改为正常布局后无需占位。
+      > .existBtn + .el-row:not(.formBtn) {
+        display: none;
+      }
+      > .el-row.formBtn {
+        position: static;
+        background: #fff;
+      }
+    }
+  }
+}
+</style>
 
 <style scoped>
+.lease-loading {
+  min-height: 160px;
+}
+.el-radio {
+  margin-right: 18px;
+  line-height: 32px;
+}
+.timeliness-detail {
+  width: 180px;
+  max-width: 100%;
+  margin-left: 10px;
+  vertical-align: middle;
+}
 .process-actions {
   display: flex;
   justify-content: flex-end;
-  padding-top: 12px;
+  padding: 10px;
 }
 </style>
