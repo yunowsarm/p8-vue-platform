@@ -24,6 +24,11 @@
             间房源
           </div>
         </div>
+
+        <!-- 楼栋类型切换（取 buildings.type） -->
+        <el-radio-group v-model="activeBuildingType" size="small" class="house-resource-manage__type-switch">
+          <el-radio-button v-for="tab in buildingTypeTabs" :key="tab.value" :label="tab.value">{{ tab.label }}</el-radio-button>
+        </el-radio-group>
       </div>
 
       <div class="house-resource-manage__toolbar">
@@ -80,7 +85,7 @@
             <div class="house-resource-manage__region-title">{{ region.name }}</div>
             <div v-for="floor in region.floors" :key="floor.floorNo" class="house-resource-manage__floor">
               <div class="house-resource-manage__floor-label">{{ floor.floorNo }}层</div>
-              <div class="house-resource-manage__rooms">
+              <div class="house-resource-manage__rooms" :class="{ 'is-single': floor.rooms.length <= 1 }">
                 <div
                   v-for="room in floor.rooms"
                   :key="room.id"
@@ -180,6 +185,11 @@ export default {
         { label: '待招商', value: 'idle', color: '#4e8b2f', bg: '#f2faec', border: '#d6ecbf' },
         { label: '签约', value: 'signed', color: '#2f74c0', bg: '#eef6ff', border: '#cde3ff' }
       ],
+      buildingTypeTabs: [
+        { label: '厂房', value: 'factory' },
+        { label: '办公楼', value: 'office' }
+      ],
+      activeBuildingType: 'factory',
       parkOptions: [],
       buildingList: [],
       roomDetailVisible: false,
@@ -199,12 +209,16 @@ export default {
       const park = this.parkOptions.find((item) => String(item.id) === String(this.searchForm.parkId))
       return park ? park.parkName : '园区'
     },
+    // 按楼栋类型（buildings.type）拆分销控图
+    typeFilteredBuildings() {
+      return this.buildingList.filter((building) => this.matchBuildingType(building))
+    },
     buildingCount() {
-      return this.buildingList.length
+      return this.typeFilteredBuildings.length
     },
     statusCounts() {
       const counts = { '': 0, reserved: 0, idle: 0, signed: 0 }
-      const buildings = this.buildingList || []
+      const buildings = this.typeFilteredBuildings || []
       buildings.forEach((building) => {
         const regions = building.regions || []
         regions.forEach((region) => {
@@ -221,8 +235,8 @@ export default {
       return counts
     },
     filteredBuildingList() {
-      if (!this.activeStatus) return this.buildingList
-      return this.buildingList
+      if (!this.activeStatus) return this.typeFilteredBuildings
+      return this.typeFilteredBuildings
         .map((building) => {
           const regions = building.regions
             .map((region) => ({
@@ -265,6 +279,18 @@ export default {
       if (Number.isNaN(num)) return digits > 0 ? '0.00' : '0'
       return num.toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
     },
+    // 楼栋类型取自接口返回的 buildings.type，兼容“多层厂房”“综合办公楼”等写法
+    matchBuildingType(building, typeValue = this.activeBuildingType) {
+      const type = String((building && building.type) || '')
+      const keyword = typeValue === 'office' ? '办公' : '厂房'
+      return type.indexOf(keyword) > -1
+    },
+    // 当前类型下没有楼栋时，自动切到有数据的类型
+    syncBuildingTypeTab() {
+      if (this.buildingList.some((building) => this.matchBuildingType(building))) return
+      const fallback = this.buildingTypeTabs.find((tab) => this.buildingList.some((building) => this.matchBuildingType(building, tab.value)))
+      if (fallback) this.activeBuildingType = fallback.value
+    },
     getParkOptions() {
       this.$api['yqRequestApi.parkTableApi']()
         .then((response) => {
@@ -292,6 +318,7 @@ export default {
           const park = records.find((item) => String(item.id || item.ID) === String(this.searchForm.parkId)) || records[0] || {}
           const buildings = park.buildings || park.BUILDINGS || []
           this.buildingList = this.normalizeBuildingResources(buildings)
+          this.syncBuildingTypeTab()
           this.calculateStats(this.buildingList)
         })
         .catch((error) => {
@@ -760,8 +787,27 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
   &__header {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 20px;
     padding: 18px 22px 14px;
+  }
+
+  &__type-switch {
+    flex-shrink: 0;
+
+    :deep(.el-radio-button__inner) {
+      padding: 8px 20px;
+      border-radius: 0;
+      font-weight: 500;
+    }
+
+    :deep(.el-radio-button:first-child .el-radio-button__inner) {
+      border-radius: 6px 0 0 6px;
+    }
+
+    :deep(.el-radio-button:last-child .el-radio-button__inner) {
+      border-radius: 0 6px 6px 0;
+    }
   }
 
   &__heading {
@@ -1163,6 +1209,11 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
     grid-template-columns: repeat(auto-fill, 72px);
     justify-content: start;
     gap: 8px;
+
+    // 整层只有一间房（含空楼层占位）时拉满整行
+    &.is-single {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   &__room {
