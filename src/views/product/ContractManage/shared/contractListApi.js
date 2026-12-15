@@ -2,9 +2,12 @@ import { contractRecordId, dateText, propertyContractLink, recordField } from '.
 import { downloadContract } from './contractDownload'
 
 // 列表使用小驼峰字段，保留原记录供合同编辑、附件和会签组件使用。
-export function contractListRow(record) {
+export function contractListRow(record, companies, locations) {
   const get = (key) => recordField(record, key)
   const link = propertyContractLink(record)
+  const company = companies?.get(String(get('relativePerson')))
+  const location = ['building', 'region', 'floor'].map((key) => locations?.get(String(get(key)))).filter(Boolean)
+  if (get('roomCode')) location.push(get('roomCode'))
   return {
     record,
     id: contractRecordId(record),
@@ -13,13 +16,13 @@ export function contractListRow(record) {
     createTime: String(get('itemCreateTime') || get('createTime') || '')
       .replace('T', ' ')
       .slice(0, 19),
-    enterpriseFullname: get('enterpriseFullname') || get('enterpriseFullName'),
-    contactName: get('contactName') || get('conPerson'),
-    contactPhone: get('contactPhone') || get('conPhone'),
+    enterpriseFullname: get('enterpriseFullname') || get('enterpriseFullName') || company?.ENTERPRISE_FULLNAME,
+    contactName: get('contactName') || get('conPerson') || company?.CON_PERSON,
+    contactPhone: get('contactPhone') || get('conPhone') || company?.CON_PHONE,
     rentalArea: get('rentalArea'),
     startDate: dateText(get('startDateFormat') || get('startDate')),
     endDate: dateText(get('endDateFormat') || get('endDate')),
-    location: get('gridName') || get('leaseLocation'),
+    location: get('gridName') || get('leaseLocation') || location.join(' '),
     status: String(get('approveStatus') ?? '0'),
     propertyId: link.id,
     bound: Boolean(link.id || link.exists)
@@ -27,8 +30,13 @@ export function contractListRow(record) {
 }
 
 export const contractListApi = {
-  // 待接入：page(api, { current, size, code, enterpriseFullname, approveStatus }) => Promise<{ records, total }>
-  page: null,
+  page(api, { current, size, code, enterpriseFullname, approveStatus }) {
+    const params = { pageNo: current, pageSize: size }
+    if (code) params.code = code
+    if (enterpriseFullname) params.enterpriseFullname = enterpriseFullname
+    if (approveStatus !== '') params.approveStatus = approveStatus
+    return api['yqRequestApi.getContractListApi'](params)
+  },
 
   // 待接入：remove(api, { id })，后端删除失败时抛出错误。
   remove: null,

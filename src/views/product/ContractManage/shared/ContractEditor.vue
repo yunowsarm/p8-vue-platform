@@ -225,6 +225,7 @@ import { P8ListLayout as ListLayout } from 'p8-components-ui'
 import moment from 'moment'
 import { normalizeLead } from '@/views/components/intentionInquiry/analysisData'
 import { saveAs } from 'file-saver'
+import { loadContractEnterprises } from './contractEnterprise'
 import { downloadContract } from './contractDownload'
 import ContractInlineField from './ContractInlineField.vue'
 import { compareClauseOrder, insertClauseOrder, normalizeClauseIndex } from './clauseOrder'
@@ -548,7 +549,7 @@ export default {
     }
     const route = this.$route
     const receptionId = route?.query?.receptionId
-    if (this.showReceptionPicker && route?.path === '/zulinhetongguanli/LeaseContract' && typeof receptionId === 'string' && receptionId.trim()) {
+    if (this.showReceptionPicker && route?.path === '/zulinhetongguanli' && typeof receptionId === 'string' && receptionId.trim()) {
       this.selectReception(receptionId)
     }
   },
@@ -1211,28 +1212,9 @@ export default {
       if (this.fields.includes('termType') && Number(totalMonth) > 0 && Number(termType) > Number(totalMonth)) throw new Error('租金结算周期不能超过租期')
     },
     async getEnterpriseData() {
-      const params = {
-        sqlParam: {},
-        reportId: '70ea54fff5864756956d',
-        reportParam: {},
-        router: 'EnterpriseDirectory',
-        code: 'enterpriseDirectoryList',
-        permissionVo: { router: 'EnterpriseDirectory', resourceId: '' },
-        page: { current: 1, size: 100, orders: [] }
-      }
       try {
-        const options = new Map()
-        do {
-          const result = await this.$api['baseData.EnterpriseName'](params)
-          if (!result || !Array.isArray(result.records)) throw new Error('企业数据格式异常')
-          const previousCount = options.size
-          result.records.forEach(({ ID, ENTERPRISE_FULLNAME }) => {
-            if (ID != null) options.set(String(ID), { value: String(ID), label: ENTERPRISE_FULLNAME })
-          })
-          this.companyList = [...options.values()]
-          if (options.size === previousCount || options.size >= result.total || (result.total == null && result.records.length < params.page.size)) break
-          params.page.current++
-        } while (true)
+        const companies = await loadContractEnterprises(this.$api)
+        this.companyList = Array.from(companies, ([value, row]) => ({ value, label: row.ENTERPRISE_FULLNAME }))
         return true
       } catch (error) {
         this.$message.error(error.message || '获取企业信息失败')

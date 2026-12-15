@@ -117,6 +117,13 @@ export const yqRequestApi = {
       desc: '修改楼层租赁状态列表'
     },
     {
+      name: 'getContractListApi',
+      method: 'GET',
+      path: '/jt/contract/list',
+      mockPath: '/jt/contract/list',
+      desc: '租赁主合同分页查询'
+    },
+    {
       name: 'getContractDetailsApi',
       method: 'GET',
       path: '/jt/contract/queryById',
@@ -164,6 +171,6 @@ export const yqRequestApi = {
       path: '/jt/asset/storehouse/export',
       mockPath: '/jt/asset/storehouse/export',
       desc: '库存导出'
-    },
+    }
   ]
 }

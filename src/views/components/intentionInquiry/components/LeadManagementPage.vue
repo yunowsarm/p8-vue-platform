@@ -1112,7 +1112,7 @@ export default {
       return this.isUser && record.id != null && record.id !== '' && !record.leaseContractId && !this.isInvalidLead(record) && !this.isSignedLead(record) && !this.isWaitingForContractApproval(record)
     },
     startSigning(record) {
-      this.$router.push({ path: '/zulinhetongguanli/LeaseContract', query: { receptionId: String(record.id) } })
+      this.$router.push({ path: '/zulinhetongguanli', query: { receptionId: String(record.id) } })
     },
     channelSourceLabel(record) {
       // if (record && record.referrer) return `客户转介绍：${record.referrerName || '-'}`
