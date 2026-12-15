@@ -306,7 +306,9 @@ export default {
         totalArea: 0,
         remainingArea: 0,
         rentedArea: 0,
-        totalCount: 0
+        totalCount: 0,
+        totalRooms: 0,
+        signedRooms: 0
       },
       chartInstance: null,
       columns: [
@@ -503,17 +505,59 @@ export default {
         ]
       })
     },
+    // 房源块是否已签约：状态为 1/signed，或存在合同 id
+    isSignedResource(block) {
+      if (!block) return false
+      const status = block.status !== undefined && block.status !== null ? block.status : block.STATUS
+      if (String(status) === '1' || status === 'signed') return true
+      return Boolean(block.contractId || block.CONTRACTID)
+    },
+    // 统计房源块：有房间按房间，无房间（整层）按楼层本身；返回 { total, signed }
+    countResourceBlocks(buildings) {
+      let total = 0
+      let signed = 0
+      const countFloors = (floors) => {
+        ;(floors || []).forEach((floor) => {
+          const rooms = floor.rooms || floor.roomList || floor.ROOMS || floor.ROOMLIST || []
+          const blocks = rooms.length ? rooms : [floor]
+          blocks.forEach((block) => {
+            total += 1
+            if (this.isSignedResource(block) || (!rooms.length && this.isSignedResource(floor))) signed += 1
+          })
+        })
+      }
+      ;(buildings || []).forEach((building) => {
+        const regions = building.regions || building.regionList || building.REGIONS || building.REGIONLIST || []
+        if (regions.length) {
+          regions.forEach((region) => countFloors(region.floors || region.floorList || region.FLOORS || region.FLOORLIST || []))
+        } else {
+          countFloors(building.floors || building.floorList || building.FLOORS || building.FLOORLIST || [])
+        }
+      })
+      return { total, signed }
+    },
     calculateStats() {
       const totalArea = this.parkList.reduce((sum, item) => sum + (Number(item.totalBuildingArea) || 0), 0)
       const remainingArea = this.parkList.reduce((sum, item) => sum + (Number(item.rentableArea) || 0), 0)
       const rentedArea = totalArea - remainingArea
-      const occupancyRate = totalArea > 0 ? (rentedArea / totalArea) * 100 : 0
+
+      let totalRooms = 0
+      let signedRooms = 0
+      this.parkList.forEach((park) => {
+        const result = this.countResourceBlocks(park.buildings || [])
+        totalRooms += result.total
+        signedRooms += result.signed
+      })
+      // 招商率 = 已签约房源 / 总房源
+      const occupancyRate = totalRooms > 0 ? (signedRooms / totalRooms) * 100 : 0
       this.parkStats = {
         totalArea,
         remainingArea,
         rentedArea,
         occupancyRate,
-        totalCount: this.total || this.parkList.length
+        totalCount: this.total || this.parkList.length,
+        totalRooms,
+        signedRooms
       }
       this.$nextTick(() => {
         this.renderGauge()
@@ -562,7 +606,8 @@ export default {
             policySupportDetailRaw: this.parsePolicySupportDetail(item.policySupportDetail || item.POLICYSUPPORTDETAIL || []),
             policySupportDetail: this.parsePolicySupportDetail(item.policySupportDetail || item.POLICYSUPPORTDETAIL || []),
             policyContentRaw: item.policyContent || item.POLICYCONTENT || '',
-            parkStatus: item.parkStatus || item.PARKSTATUS || ''
+            parkStatus: item.parkStatus || item.PARKSTATUS || '',
+            buildings: item.buildings || item.BUILDINGS || []
           }))
           this.total = Number(data.total || data.totalCount || data.count || this.parkList.length) || 0
           this.calculateStats()

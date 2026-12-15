@@ -171,6 +171,13 @@ export const yqRequestApi = {
       path: '/jt/asset/storehouse/export',
       mockPath: '/jt/asset/storehouse/export',
       desc: '库存导出'
+    },
+    {
+      name: 'getCompanyListaApi',
+      method: 'GET',
+      path: '/enterprise/queryById',
+      mockPath: '/enterprise/queryById',
+      desc: '查询企业信息'
     }
   ]
 }

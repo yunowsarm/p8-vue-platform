@@ -63,8 +63,9 @@
     </div>
 
     <!-- 楼栋销控图 -->
-    <div v-loading="loading" class="house-resource-manage__buildings">
-      <div v-for="building in filteredBuildingList" :key="building.id" class="house-resource-manage__building">
+    <div v-loading="loading" class="house-resource-manage__buildings" :class="{ 'is-office': activeBuildingType === 'office' }">
+      <div v-for="(column, columnIndex) in waterfallColumns" :key="columnIndex" class="house-resource-manage__column">
+        <div v-for="building in column" :key="building.id" class="house-resource-manage__building" :data-building-id="building.id">
         <div class="house-resource-manage__building-header">
           <span class="house-resource-manage__building-icon"><i class="el-icon-office-building" /></span>
           <div class="house-resource-manage__building-info">
@@ -84,7 +85,7 @@
           <div v-for="region in building.regions" :key="region.id" class="house-resource-manage__region">
             <div class="house-resource-manage__region-title">{{ region.name }}</div>
             <div v-for="floor in region.floors" :key="floor.floorNo" class="house-resource-manage__floor">
-              <div class="house-resource-manage__floor-label">{{ floor.floorNo }}层</div>
+              <div class="house-resource-manage__floor-label">{{ floor.floorNo }}</div>
               <div class="house-resource-manage__rooms" :class="{ 'is-single': floor.rooms.length <= 1 }">
                 <div
                   v-for="room in floor.rooms"
@@ -93,16 +94,16 @@
                   :class="[`is-${room.status}`]"
                   :title="`${room.roomNo}｜${room.area}㎡`"
                   @click="handleRoomClick(room)">
-                  <span class="house-resource-manage__room-no">{{ room.roomNo }}</span>
-                  <span class="house-resource-manage__room-area">{{ room.area }}㎡</span>
+                  <span v-if="room.roomNo && room.roomNo !== '-'" class="house-resource-manage__room-no">{{ room.roomNo }}</span>
+                  <span v-if="room.status === 'signed'" class="house-resource-manage__room-status">已签约</span>
                 </div>
-                <div v-if="!floor.rooms.length" class="house-resource-manage__room is-empty" :class="[`is-${floor.status || 'idle'}`]" @click="handleEmptyRoomClick(floor)">
-                  <span class="house-resource-manage__room-no">-</span>
-                  <span class="house-resource-manage__room-area">0㎡</span>
+                <div v-if="!floor.rooms.length" class="house-resource-manage__room is-empty" :class="[`is-${floor.status || 'idle'}`]" @click="handleEmptyRoomClick(floor, building)">
+                  <span v-if="floor.status === 'signed'" class="house-resource-manage__room-status">已签约</span>
                 </div>
               </div>
             </div>
           </div>
+        </div>
         </div>
       </div>
       <div v-if="!loading && !filteredBuildingList.length" class="house-resource-manage__empty">
@@ -116,7 +117,7 @@
         <div class="house-resource-manage__detail-form">
           <el-descriptions :column="1" border>
             <el-descriptions-item label="房间号">{{ currentRoom.roomNo }}</el-descriptions-item>
-            <el-descriptions-item label="所属楼栋">{{ currentRoom.buildingNo }}号楼</el-descriptions-item>
+            <el-descriptions-item label="所属楼栋">{{ getRoomBuildingNo(currentRoom) }}号楼</el-descriptions-item>
             <el-descriptions-item label="楼层">{{ currentRoom.floorNo }}层</el-descriptions-item>
             <el-descriptions-item label="建筑面积">{{ currentRoom.area }}㎡</el-descriptions-item>
             <el-descriptions-item label="层高(m)">{{ currentRoom.height || '-' }}</el-descriptions-item>
@@ -129,7 +130,20 @@
               </div>
             </el-descriptions-item>
             <el-descriptions-item label="租金标准">{{ currentRoom.priceStandard || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="入驻企业">{{ currentRoom.tenant || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="入驻企业">
+              <template v-if="companyInfos.length">
+                <el-button
+                  v-for="company in companyInfos"
+                  :key="company.id"
+                  type="text"
+                  class="house-resource-manage__company-link"
+                  @click="handleCompanyClick(company)">
+                  {{ company.enterpriseFullname }}
+                </el-button>
+              </template>
+              <span v-else>{{ currentRoom.tenant || '-' }}</span>
+            </el-descriptions-item>
+
             <el-descriptions-item label="关联合同编号">
               {{
                 currentRoom.contractInfo && currentRoom.contractInfo.length
@@ -149,6 +163,44 @@
       </div>
       <div slot="footer">
         <el-button @click="roomDetailVisible = false">关 闭</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 企业联系人 -->
+    <el-dialog title="企业联系人" :visible.sync="companyDialogVisible" width="440px" append-to-body>
+      <div v-if="currentCompany" class="house-resource-manage__company">
+        <div class="house-resource-manage__company-name">{{ currentCompany.enterpriseFullname }}</div>
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="联系人">{{ currentCompany.conPerson || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="联系方式">{{ currentCompany.conPhone || '-' }}</el-descriptions-item>
+        </el-descriptions>
+      </div>
+      <div slot="footer">
+        <el-button type="primary" @click="companyDialogVisible = false">关 闭</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 楼栋详情 -->
+    <el-dialog title="楼栋详情" :visible.sync="buildingDetailVisible" width="760px" :close-on-click-modal="false" append-to-body @close="handleBuildingDetailClose">
+      <div v-if="currentBuilding" class="house-resource-manage__detail">
+        <div class="house-resource-manage__detail-form">
+          <el-descriptions :column="1" border>
+            <el-descriptions-item label="楼栋编号">{{ currentBuilding.buildingNo }}号楼</el-descriptions-item>
+            <el-descriptions-item label="楼栋类型">{{ currentBuilding.type || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="楼层数">{{ currentBuilding.floorCount || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="总建筑面积">{{ currentBuilding.totalArea }}㎡</el-descriptions-item>
+          </el-descriptions>
+        </div>
+        <div class="house-resource-manage__detail-attachment">
+          <div class="house-resource-manage__detail-attachment-title">楼栋附件图片</div>
+          <div v-loading="attachmentLoading" class="house-resource-manage__detail-image">
+            <canvas v-if="attachmentImageLoaded" ref="buildingAttachmentCanvas" width="800" height="600" @click="openAttachmentPreview" />
+            <el-empty v-else-if="!attachmentLoading" description="暂无附件图片" :image-size="80" />
+          </div>
+        </div>
+      </div>
+      <div slot="footer">
+        <el-button @click="buildingDetailVisible = false">关 闭</el-button>
       </div>
     </el-dialog>
 
@@ -182,8 +234,8 @@ export default {
       statusTabs: [
         { label: '全部', value: '', color: '#8a94a6', bg: '#f4f6f9', border: '#dfe3ea' },
         // { label: '预定', value: 'reserved', color: '#b7791f', bg: '#fdf7ec', border: '#f6e3c2' },
-        { label: '待招商', value: 'idle', color: '#4e8b2f', bg: '#f2faec', border: '#d6ecbf' },
-        { label: '签约', value: 'signed', color: '#2f74c0', bg: '#eef6ff', border: '#cde3ff' }
+        { label: '待招商', value: 'idle', color: '#3d7222', bg: '#dff0cc', border: '#b8d98c' },
+        { label: '签约', value: 'signed', color: '#205ba3', bg: '#d9eaff', border: '#a8ccf7' }
       ],
       buildingTypeTabs: [
         { label: '厂房', value: 'factory' },
@@ -192,8 +244,13 @@ export default {
       activeBuildingType: 'factory',
       parkOptions: [],
       buildingList: [],
+      waterfallColumns: [],
+      columnWidth: 0,
+      windowWidth: 0,
       roomDetailVisible: false,
       currentRoom: null,
+      buildingDetailVisible: false,
+      currentBuilding: null,
       attachmentLoading: false,
       attachmentImageUrl: '',
       attachmentImageLoaded: false,
@@ -201,8 +258,12 @@ export default {
       attachmentImage: null,
       attachmentPreviewVisible: false,
       statusUpdating: false,
-      contractLoading: false
+      contractLoading: false,
+      companyInfos: [],
+      companyDialogVisible: false,
+      currentCompany: null
     }
+
   },
   computed: {
     parkName() {
@@ -211,13 +272,17 @@ export default {
     },
     // 按楼栋类型（buildings.type）拆分销控图
     typeFilteredBuildings() {
-      return this.buildingList.filter((building) => this.matchBuildingType(building))
+      return this.buildingList
+        .filter((building) => this.matchBuildingType(building))
+        .slice()
+        .sort((a, b) => this.compareBuildingNo(a.buildingNo, b.buildingNo))
     },
     buildingCount() {
       return this.typeFilteredBuildings.length
     },
-    statusCounts() {
-      const counts = { '': 0, reserved: 0, idle: 0, signed: 0 }
+    // 房源块列表：有房间取房间，无房间（整层）取楼层本身，供统计统一使用
+    resourceBlocks() {
+      const blocks = []
       const buildings = this.typeFilteredBuildings || []
       buildings.forEach((building) => {
         const regions = building.regions || []
@@ -225,12 +290,19 @@ export default {
           const floors = region.floors || []
           floors.forEach((floor) => {
             const rooms = floor.rooms || []
-            rooms.forEach((room) => {
-              counts[''] += 1
-              if (counts[room.status] !== undefined) counts[room.status] += 1
-            })
+            if (rooms.length) rooms.forEach((room) => blocks.push(room))
+            else blocks.push(floor)
           })
         })
+      })
+      return blocks
+    },
+    statusCounts() {
+      const counts = { '': 0, reserved: 0, idle: 0, signed: 0 }
+      this.resourceBlocks.forEach((block) => {
+        counts[''] += 1
+        const status = block.status || 'idle'
+        if (counts[status] !== undefined) counts[status] += 1
       })
       return counts
     },
@@ -242,22 +314,83 @@ export default {
             .map((region) => ({
               ...region,
               floors: region.floors
-                .map((floor) => ({
-                  ...floor,
-                  rooms: floor.rooms.filter((room) => room.status === this.activeStatus)
-                }))
-                .filter((floor) => floor.rooms.length)
+                .map((floor) => {
+                  const rooms = floor.rooms || []
+                  // 厂房整层房源块（无房间）：按楼层自身状态筛选
+                  if (!rooms.length) {
+                    return (floor.status || 'idle') === this.activeStatus ? floor : null
+                  }
+                  // 普通楼层：按房间状态筛选
+                  const filteredRooms = rooms.filter((room) => room.status === this.activeStatus)
+                  return filteredRooms.length ? { ...floor, rooms: filteredRooms } : null
+                })
+                .filter(Boolean)
             }))
             .filter((region) => region.floors.length)
           return { ...building, regions }
         })
         .filter((building) => building.regions.length)
+    },
+    // 瀑布流列数：厂房4列、办公楼一栋楼占满一行（1列），窄屏退化为1列
+    waterfallColumnCount() {
+      if (this.windowWidth > 0 && this.windowWidth <= 1100) return 1
+      return this.activeBuildingType === 'factory' ? 4 : 1
+    }
+  },
+  watch: {
+    filteredBuildingList() {
+      this.$nextTick(() => this.layoutWaterfall())
+    },
+    waterfallColumnCount() {
+      this.$nextTick(() => this.layoutWaterfall())
     }
   },
   created() {
     this.getParkOptions()
   },
+  mounted() {
+    this.windowWidth = window.innerWidth
+    window.addEventListener('resize', this.handleWindowResize)
+    this.$nextTick(() => this.layoutWaterfall())
+  },
+  beforeDestroy() {
+    window.removeEventListener('resize', this.handleWindowResize)
+  },
   methods: {
+    handleWindowResize() {
+      this.windowWidth = window.innerWidth
+    },
+    // JS 瀑布流：按楼栋顺序依次放入当前高度最小的列，保持从左到右的阅读顺序
+    layoutWaterfall() {
+      const count = this.waterfallColumnCount
+      const buildings = this.filteredBuildingList || []
+      const columns = Array.from({ length: count }, () => [])
+
+      // 先按列数把楼栋渲染出来，才能测量真实高度
+      buildings.forEach((building, index) => columns[index % count].push(building))
+      this.waterfallColumns = columns
+
+      this.$nextTick(() => {
+        const cards = this.$el ? this.$el.querySelectorAll('.house-resource-manage__building') : []
+        const heightMap = {}
+        cards.forEach((card) => {
+          const id = card.getAttribute('data-building-id')
+          if (id !== null) heightMap[id] = card.offsetHeight
+        })
+
+        const result = Array.from({ length: count }, () => [])
+        const resultHeights = new Array(count).fill(0)
+        buildings.forEach((building) => {
+          let target = 0
+          for (let i = 1; i < count; i += 1) {
+            if (resultHeights[i] < resultHeights[target]) target = i
+          }
+          result[target].push(building)
+          resultHeights[target] += (heightMap[building.id] || 0) + 16
+        })
+        this.waterfallColumns = result
+      })
+    },
     getStatusType(status) {
       const map = {
         reserved: 'warning',
@@ -312,6 +445,15 @@ export default {
     getBuildingList() {
       if (!this.searchForm.parkId) return
       this.loading = true
+      // 调试：查看楼栋列表接口返回结果
+      this.$api['yqRequestApi.getBuildingListApi']({ pageNo: 1, pageSize: 200, type: '办公楼' })
+        .then((response) => {
+          console.log('getBuildingListApi 返回结果', response)
+        })
+        .catch((error) => {
+          console.error('getBuildingListApi 调用失败', error)
+        })
+
       this.$api['yqRequestApi.parkTableApi']({ id: this.searchForm.parkId })
         .then((response) => {
           const records = this.toList(response)
@@ -354,21 +496,39 @@ export default {
     },
     normalizeFloor(item) {
       const params = this.parseFloorParams(item.params || item.PARAMS)
+      const contractInfo = this.getContractInfo(item.contractId || item.CONTRACTID)
+
       return {
         id: item.id || item.ID || item.floorId || item.FLOORID,
         floorNo: item.floorNo || item.code || item.location || item.floorName || item.FLOORNO || item.FLOORNAME || '-',
-        status: this.normalizeResourceStatus(item.status !== undefined && item.status !== null ? item.status : item.STATUS),
+        status: this.resolveStatusByContract(item.status !== undefined && item.status !== null ? item.status : item.STATUS, contractInfo),
         height: item.height || item.HEIGHT || '',
         weight: item.weight || item.WEIGHT || '',
         elevator: item.elevator || item.ELEVATOR || '',
+        area: item.area || item.totalArea || item.AREA || item.TOTALAREA || 0,
         params,
-        contractInfo: this.getUniqueContractInfo(params)
+        tenant: this.getEnterpriseNames(params),
+        contractInfo
       }
     },
+    // 提取房间号：优先标准字段；办公楼数据用 names（可为字符串或数组）
+    getRoomNo(item) {
+      const source = item || {}
+      const direct = source.roomNo || source.roomName || source.ROOMNO || source.ROOMNAME
+      if (direct !== undefined && direct !== null && direct !== '') return direct
+      const names = source.names || source.NAMES || source.name || source.NAME
+      if (Array.isArray(names)) return names.filter(Boolean).join('、')
+      return names || '-'
+    },
     normalizeRoom(item) {
+      const params = this.parseFloorParams(item.params || item.PARAMS)
+      const ownContractInfo = this.getContractInfo(item.contractId || item.CONTRACTID)
+      const contractInfo = ownContractInfo.length ? ownContractInfo : item.floorContractInfo || []
       return {
-        id: item.id || item.ID || item.roomId || item.ROOMID,
-        roomNo: item.roomNo || item.roomName || item.ROOMNO || item.ROOMNAME || '-',
+        id: item.id || item.ID || item.roomId || item.ROOMID || item.roomid,
+        roomId: item.roomId || item.ROOMID || item.roomid || item.id || item.ID,
+        roomid: item.roomid || item.roomId || item.ROOMID || item.id || item.ID,
+        roomNo: this.getRoomNo(item),
         floorNo: item.floorNo || item.floorName || item.FLOORNO || item.FLOORNAME || '-',
         floorId: item.floorId || item.FLOORID,
         buildingId: item.buildingId || item.BUILDINGID,
@@ -380,12 +540,13 @@ export default {
         weight: item.weight || item.WEIGHT || '',
         elevator: item.elevator || item.ELEVATOR || '',
         contractId: item.contractId || item.CONTRACTID || '',
-        contractInfo: this.getContractInfo(item.contractId || item.CONTRACTID),
-        status: this.normalizeResourceStatus(
-          item.status !== undefined && item.status !== null ? item.status : item.roomStatus !== undefined && item.roomStatus !== null ? item.roomStatus : item.STATUS
+        contractInfo,
+        status: this.resolveStatusByContract(
+          item.status !== undefined && item.status !== null ? item.status : item.roomStatus !== undefined && item.roomStatus !== null ? item.roomStatus : item.STATUS,
+          contractInfo
         ),
         priceStandard: item.priceStandard || item.PRICESTANDARD || '',
-        tenant: item.tenant || item.enterpriseName || item.TENANT || ''
+        tenant: this.getEnterpriseNames(params) || item.floorTenant || item.tenant || item.enterpriseName || item.TENANT || ''
       }
     },
     parseFloorParams(params) {
@@ -417,11 +578,27 @@ export default {
         })
       return Array.from(contracts.values())
     },
+    // 入驻企业取自 PARAMS 中的 ENTERPRISE_FULLNAME，去重后拼接
+    getEnterpriseNames(params) {
+      const names = (Array.isArray(params) ? params : [])
+        .map((param) => param && (param.ENTERPRISE_FULLNAME || param.ENTERPRISEFULLNAME || ''))
+        .map((name) => String(name).trim())
+        .filter(Boolean)
+      return Array.from(new Set(names)).join('、')
+    },
     normalizeResourceStatus(status) {
       if (String(status) === '1') return 'signed'
       if (String(status) === '0' || status === undefined || status === null || status === '') return 'idle'
       return status
     },
+    // 房源块状态优先按合同签订判断：存在合同即为“已签约”，无合同再按接口 status 判断
+    resolveStatusByContract(status, contractInfo) {
+      if (Array.isArray(contractInfo) && contractInfo.some((item) => item && (item.contractId || item.CONTRACTID || item.id || item.ID))) {
+        return 'signed'
+      }
+      return this.normalizeResourceStatus(status)
+    },
+
     normalizeBuildingResources(buildings) {
       return (Array.isArray(buildings) ? buildings : []).map((item) => {
         const building = this.normalizeBuilding(item)
@@ -432,8 +609,10 @@ export default {
           region.floors = floors.map((floorItem) => {
             const floor = this.normalizeFloor(floorItem)
             const rooms = floorItem.rooms || floorItem.roomList || floorItem.ROOMS || floorItem.ROOMLIST || []
-            floor.rooms = rooms.map((roomItem) =>
-              this.normalizeRoom({
+            floor.rooms = rooms.map((rawRoom) => {
+              // 办公楼的 rooms 元素可能是纯房间号字符串，统一成对象再归一化
+              const roomItem = typeof rawRoom === 'string' || typeof rawRoom === 'number' ? { roomNo: String(rawRoom) } : rawRoom || {}
+              return this.normalizeRoom({
                 ...roomItem,
                 status: roomItem.status === undefined || roomItem.status === null ? floor.status : roomItem.status,
                 buildingId: building.id,
@@ -445,9 +624,10 @@ export default {
                 height: floor.height,
                 weight: floor.weight,
                 elevator: floor.elevator,
-                contractInfo: this.getContractInfo(roomItem.contractId || roomItem.CONTRACTID)
+                floorTenant: floor.tenant,
+                floorContractInfo: floor.contractInfo
               })
-            )
+            })
             return floor
           })
           return region
@@ -498,12 +678,14 @@ export default {
       buildings.forEach((building) => {
         building.regions.forEach((region) =>
           region.floors.forEach((floor) => {
-            floor.rooms.forEach((room) => {
+            const rooms = floor.rooms || []
+            const blocks = rooms.length ? rooms : [floor]
+            blocks.forEach((block) => {
               totalRooms += 1
-              const area = Number(room.area) || 0
-              if (room.status === 'signed') rentedArea += area
-              else if (room.status === 'reserved') soldArea += area
-              else if (room.status === 'idle') {
+              const area = Number(block.area) || 0
+              if (block.status === 'signed') rentedArea += area
+              else if (block.status === 'reserved') soldArea += area
+              else if (block.status === 'idle') {
                 idleCount += 1
                 saleCount += 1
               }
@@ -538,14 +720,46 @@ export default {
       console.log('房源方块信息', room)
       this.currentRoom = room
       this.roomDetailVisible = true
+      console.log('当前楼栋类型', this.activeBuildingType)
+      const Id = room.id || room.roomId || room.roomid
+      if (this.activeBuildingType === 'office' && Id) {
+        this.$api['yqRequestApi.getRoomListApi']({ pageNo: 1, pageSize: 200, Id, name: room.roomNo })
+          .then((response) => {
+            console.log('getRoomListApi 返回结果', response)
+          })
+          .catch((error) => {
+            console.error('getRoomListApi 调用失败', error)
+          })
+      }
+      this.loadFloorListForFactory(Id)
       this.loadContractDetails(room.contractInfo)
+      // 办公楼附件使用 fangjianguanli 表单，dataId 用点击房源块自身的 id
+      if (this.activeBuildingType === 'office') {
+        this.loadAttachmentImage(room.id, { desformCode: 'fangjianguanli' })
+        return
+      }
       this.loadAttachmentImage(room.id)
     },
-    handleEmptyRoomClick(floor) {
+    loadFloorListForFactory(Id) {
+      if (this.activeBuildingType !== 'factory') return
+      if (!this.$api['yqRequestApi.getFloorListApi']) {
+        console.error('getFloorListApi 未注册')
+        return
+      }
+      this.$api['yqRequestApi.getFloorListApi']({ pageNo: 1, pageSize: 200, Id })
+        .then((response) => {
+          console.log('getFloorListApi 返回结果', response)
+        })
+        .catch((error) => {
+          console.error('getFloorListApi 调用失败', error)
+        })
+    },
+    handleEmptyRoomClick(floor, building) {
       const emptyRoom = {
         id: floor.id,
         roomNo: '-',
-        buildingNo: '-',
+        buildingNo: (building && building.buildingNo) || '-',
+        buildingId: building && building.id,
         floorNo: floor.floorNo,
         area: 0,
         height: floor.height,
@@ -554,16 +768,30 @@ export default {
         contractInfo: floor.contractInfo || [],
         status: floor.status || 'idle',
         priceStandard: '',
-        tenant: ''
+        tenant: floor.tenant || ''
       }
       console.log('空房源方块信息', emptyRoom)
+      console.log('当前楼栋类型', this.activeBuildingType)
       this.currentRoom = emptyRoom
       this.roomDetailVisible = true
+      this.loadFloorListForFactory(emptyRoom.id)
       this.loadContractDetails(emptyRoom.contractInfo)
       this.loadAttachmentImage(floor.id)
     },
+    // 详情里的所属楼栋：优先房间自带编号，否则按 buildingId 反查楼栋
+    getRoomBuildingNo(room) {
+      if (!room) return '-'
+      if (room.buildingNo && room.buildingNo !== '-') return room.buildingNo
+      if (room.buildingId) {
+        const building = this.buildingList.find((item) => String(item.id) === String(room.buildingId))
+        if (building && building.buildingNo) return building.buildingNo
+      }
+      return '-'
+    },
     loadContractDetails(contractInfo) {
+      this.companyInfos = []
       const contractIds = (contractInfo || []).map((item) => item.contractId).filter(Boolean)
+
       if (!contractIds.length || !this.$api['yqRequestApi.getContractDetailsApi']) return
 
       this.contractLoading = true
@@ -579,7 +807,12 @@ export default {
         .then((response) => {
           const data = response && response.data ? response.data : response
           const details = Array.isArray(data) ? data : data && (data.records || data.list || data.data || (data.id ? [data] : []))
+          console.log('getContractDetailsApi 返回结果', data, details)
           if (!Array.isArray(details) || !this.currentRoom) return
+
+          const relativePersons = Array.from(new Set(details.map((detail) => detail && (detail.relativePerson || detail.RELATIVEPERSON)).filter(Boolean)))
+          console.log('提取 relativePerson', relativePersons)
+          relativePersons.forEach((relativePerson) => this.loadCompanyInfo(relativePerson))
 
           const detailMap = new Map()
           details.forEach((detail) => {
@@ -603,13 +836,42 @@ export default {
           this.contractLoading = false
         })
     },
-    loadAttachmentImage(id) {
+    loadCompanyInfo(id) {
+      if (!id || !this.$api['yqRequestApi.getCompanyListaApi']) return
+      console.log('调用 getCompanyListaApi，参数 id=', id)
+      this.$api['yqRequestApi.getCompanyListaApi']({ id })
+        .then((response) => {
+          console.log('getCompanyListaApi 返回结果', response)
+          const data = response && response.data ? response.data : response
+          const company = Array.isArray(data) ? data[0] : data
+          if (!company || !company.enterpriseFullname) return
+          const info = {
+            id: company.id || company.ID || id,
+            enterpriseFullname: company.enterpriseFullname || company.ENTERPRISE_FULLNAME || '-',
+            conPerson: company.conPerson || company.CONPERSON || '',
+            conPhone: company.conPhone || company.CONPHONE || ''
+          }
+          if (!this.companyInfos.some((item) => String(item.id) === String(info.id))) {
+            this.companyInfos.push(info)
+          }
+        })
+        .catch((error) => {
+          console.error('getCompanyListaApi 调用失败', error)
+        })
+    },
+    handleCompanyClick(company) {
+      this.currentCompany = company
+      this.companyDialogVisible = true
+    },
+
+    loadAttachmentImage(id, options = {}) {
+      const { desformCode = 'floor', canvasRef = 'attachmentCanvas' } = options
       this.clearAttachmentImage()
       if (!id) return
       this.attachmentLoading = true
       this.attachmentImageLoaded = false
       this.attachmentSelections = []
-      this.$api['baseData.getFormData']({ desformCode: 'floor', dataId: id })
+      this.$api['baseData.getFormData']({ desformCode, dataId: id })
         .then((response) => {
           const params = response && response.primary && response.primary.table && response.primary.table.PARAMS
           if (params) {
@@ -631,7 +893,7 @@ export default {
             image.onload = () => {
               this.attachmentImage = image
               this.attachmentImageLoaded = true
-              this.$nextTick(() => this.drawAttachmentCanvas(image))
+              this.$nextTick(() => this.drawAttachmentCanvas(image, this.$refs[canvasRef]))
             }
             image.onerror = () => {
               console.error('房源附件图片渲染失败')
@@ -734,7 +996,11 @@ export default {
       this.clearAttachmentImage()
       this.attachmentLoading = false
       this.currentRoom = null
+      this.companyInfos = []
+      this.currentCompany = null
+      this.companyDialogVisible = false
     },
+
     handleStatusChange() {
       if (!this.currentRoom || !this.currentRoom.id || this.statusUpdating) return
       const currentStatus = this.currentRoom.status
@@ -757,8 +1023,21 @@ export default {
           this.statusUpdating = false
         })
     },
+    // 楼栋编号自然排序：数字段按数值比较（2 排在 10 前），非数字退化为字符串比较
+    compareBuildingNo(a, b) {
+      const sa = String(a == null ? '' : a)
+      const sb = String(b == null ? '' : b)
+      return sa.localeCompare(sb, 'zh-CN', { numeric: true })
+    },
     handleBuildingDetail(building) {
-      this.$message.info(`查看${building.buildingNo}号楼详情`)
+      this.currentBuilding = building
+      this.buildingDetailVisible = true
+      this.loadAttachmentImage(building.id, { desformCode: 'Building', canvasRef: 'buildingAttachmentCanvas' })
+    },
+    handleBuildingDetailClose() {
+      this.clearAttachmentImage()
+      this.attachmentLoading = false
+      this.currentBuilding = null
     }
   }
 }
@@ -886,6 +1165,20 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
     align-items: center;
     gap: 12px;
   }
+
+  &__company-link {
+    padding: 0;
+    color: #409eff;
+    font-size: 13px;
+  }
+
+  &__company-name {
+    margin-bottom: 14px;
+    color: #1f2d3d;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
 
   &__detail-image {
     display: flex;
@@ -1036,15 +1329,34 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
     border-radius: 8px;
   }
 
-  // 楼栋销控卡片
+  // 楼栋销控卡片：JS 瀑布流，列由 flex 横向排布，列内纵向堆叠
   &__buildings {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    align-items: flex-start;
     gap: 16px;
-    align-items: start;
+
+    // 办公楼：一栋楼占满一行，房间方块自动拉伸铺开整行，避免右侧留白
+    &.is-office {
+      .house-resource-manage__rooms {
+        grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+
+        &.is-single {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+    }
+  }
+
+  &__column {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    gap: 16px;
   }
 
   &__building {
+    width: 100%;
     overflow: hidden;
     background: #fff;
     border-radius: $panel-radius;
@@ -1180,6 +1492,9 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
   }
 
   &__floor {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     margin-bottom: 14px;
 
     &:last-child {
@@ -1188,16 +1503,15 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
   }
 
   &__floor-label {
-    display: inline-block;
-    max-width: 100%;
-    height: 22px;
-    margin-bottom: 6px;
-    padding: 0 8px;
+    flex: 0 0 58px;
+    width: 40px;
+    height: 26px;
     overflow: hidden;
     color: #7b8494;
     font-size: 12px;
     font-weight: 500;
-    line-height: 22px;
+    line-height: 26px;
+    text-align: center;
     white-space: nowrap;
     text-overflow: ellipsis;
     background: #f4f6f9;
@@ -1206,6 +1520,8 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
 
   &__rooms {
     display: grid;
+    flex: 1;
+    min-width: 0;
     grid-template-columns: repeat(auto-fill, 72px);
     justify-content: start;
     gap: 8px;
@@ -1223,8 +1539,8 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
     justify-content: center;
     box-sizing: border-box;
     min-width: 0;
-    min-height: 44px;
-    padding: 6px 4px;
+    min-height: 34px;
+    padding: 4px 4px;
     background: #f7f8fa;
     border: 1px solid transparent;
     border-radius: 6px;
@@ -1250,11 +1566,11 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
     }
 
     &.is-idle {
-      background: #f2faec;
-      border-color: #d6ecbf;
+      background: #dff0cc;
+      border-color: #b8d98c;
 
       .house-resource-manage__room-no {
-        color: #4e8b2f;
+        color: #3d7222;
       }
 
       &:hover {
@@ -1264,11 +1580,12 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
     }
 
     &.is-signed {
-      background: #eef6ff;
-      border-color: #cde3ff;
+      background: #d9eaff;
+      border-color: #a8ccf7;
 
-      .house-resource-manage__room-no {
-        color: #2f74c0;
+      .house-resource-manage__room-no,
+      .house-resource-manage__room-status {
+        color: #205ba3;
       }
 
       &:hover {
@@ -1278,20 +1595,26 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
     }
 
     &.is-empty {
-      background: #fbfcfd;
-      border: 1px dashed #e4e7ed;
-      cursor: default;
-
-      .house-resource-manage__room-no,
-      .house-resource-manage__room-area {
-        color: #c0c4cc;
-        font-weight: 400;
-      }
+      // 空占位块同时带有 is-idle / is-signed 状态类，直接继承其绿/蓝状态色，
+      // 这里只把边框改为虚线用于和真实房源区分。
+      border-style: dashed;
+      cursor: pointer;
 
       &:hover {
         transform: none;
         box-shadow: none;
+      }
+
+      // 状态未知时给中性灰兜底
+      &:not(.is-idle):not(.is-signed):not(.is-reserved) {
+        background: #fbfcfd;
         border-color: #e4e7ed;
+
+        .house-resource-manage__room-no,
+        .house-resource-manage__room-status {
+          color: #c0c4cc;
+          font-weight: 400;
+        }
       }
     }
   }
@@ -1307,12 +1630,12 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
     text-overflow: ellipsis;
   }
 
-  &__room-area {
+  &__room-status {
     max-width: 100%;
     overflow: hidden;
-    margin-top: 1px;
-    color: #8b95a5;
+    margin-top: 2px;
     font-size: 11px;
+    font-weight: 600;
     line-height: 1.2;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -1324,12 +1647,6 @@ $panel-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 6px 20px rgba(17, 24, 39, 0.0
     background: #fff;
     border-radius: $panel-radius;
     box-shadow: $panel-shadow;
-  }
-
-  @media (max-width: 1100px) {
-    &__buildings {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 
   @media (max-width: 768px) {
