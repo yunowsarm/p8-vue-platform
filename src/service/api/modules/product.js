@@ -389,6 +389,13 @@ export const repositoryApi = {
       desc: '新建获取初始合同模版'
     },
     {
+      name: 'getTemplateFieldDefaults',
+      method: 'POST',
+      path: '/jt/contract/getTemplateFieldDefaults',
+      mockPath: '/jt/contract/getTemplateFieldDefaults',
+      desc: '获取合同模板字段默认值'
+    },
+    {
       name: 'editContract',
       method: 'POST',
       path: '/jt/contract/edit',
@@ -408,6 +415,13 @@ export const repositoryApi = {
       path: '/jt/contract/checkCode',
       mockPath: '/jt/contract/checkCode',
       desc: '合同编号重复检查'
+    },
+    {
+      name: 'checkReceptionId',
+      method: 'GET',
+      path: '/jt/contract/checkReceptionId',
+      mockPath: '/jt/contract/checkReceptionId',
+      desc: '检查线索是否可关联新合同'
     },
     {
       name: 'CheckName',
@@ -435,7 +449,14 @@ export const repositoryApi = {
       method: 'POST',
       path: '/jt/contract/downloadTemplate',
       mockPath: '/jt/contract/downloadTemplate',
-      desc: '打印租赁合同'
+      desc: '按编号下载合同 Word'
+    },
+    {
+      name: 'contractReport',
+      method: 'POST',
+      path: '/jt/contract/report',
+      mockPath: '/jt/contract/report',
+      desc: '按 ID 下载合同 Word'
     },
     {
       name: 'gridgetArea',

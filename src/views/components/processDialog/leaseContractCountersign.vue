@@ -75,7 +75,7 @@ export default {
       return { leaseContractId, propertyContractId: propertyContractLink(record).id || lookupId }
     },
     selectionError() {
-      if (this.row.length !== 1 || !this.contractIds.leaseContractId || contractFormFromRecord(this.row[0]).templateKind.endsWith('_property')) {
+      if (this.row.length !== 1 || !this.contractIds.leaseContractId || !['', 'office_lease', 'factory_lease'].includes(contractFormFromRecord(this.row[0]).templateKind)) {
         return '请选择一份租赁合同发起会签'
       }
       return ''
@@ -92,7 +92,7 @@ export default {
         const { leaseContractId } = this.contractIds
         const lease = await queryContractRecord(this.$api, leaseContractId)
         this.approval = approvalValues(lease, this.row[0])
-        if (contractFormFromRecord(lease).templateKind.endsWith('_property')) throw new Error('请选择一份租赁合同发起会签')
+        if (!['', 'office_lease', 'factory_lease'].includes(contractFormFromRecord(lease).templateKind)) throw new Error('请选择一份租赁合同发起会签')
         this.leaseProperty = { leaseContractId, id: propertyContractLink(lease).id }
         const { propertyContractId } = this.contractIds
         if (!propertyContractId || propertyContractId === leaseContractId) throw new Error('当前租赁合同缺少有效的关联物业合同 ID')
