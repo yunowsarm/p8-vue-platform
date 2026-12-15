@@ -11,7 +11,7 @@
 </template>
 
 <script>
-import { recordField } from './contractTemplate'
+import { dateText, recordField } from './contractTemplate'
 import { approvalValues } from './approvalFields'
 
 function unit(value, suffix = '元') {
@@ -57,15 +57,15 @@ export default {
         ['合同类型', '租赁合同+物业合同'],
         ['经办人', displayName(this.creator) || this.creatorName],
         ['合同相对人名称', this.lease?.labels?.company || displayName(get('enterpriseFullname')) || displayName(this.lease?.company)],
-        ['涉及金额', unit(get('contractAmount') ?? get('amount'))],
-        ['日期', get('createTime')?.toString().slice(0, 10)],
-        ['证件名称及号码', [get('certificateName'), get('certificateNumber') || get('creditCode')].filter(Boolean).join(' ')],
+        ['涉及金额', unit(a.money)],
+        ['日期', dateText(get('itemUpdateTime'))],
+        ['身份证号/信用代码', a.idNumber],
         ['联系方式', l.tenantPhone || p.tenantPhone],
-        ['开户银行及账号', [get('bankName') || get('openingBank'), get('bankAccount')].filter(Boolean).join(' ')],
+        ['开户银行及账号', a.bankAccount],
         ['合同版本', a.type],
-        ['租赁类型', a.lease_type],
+        ['租赁类型', a.leaseType],
         ['渠道来源', a.channels],
-        ['各部门审批时效', a.dep_approval_timeliness === '其他' && a.CONTENT1 ? '其他（' + a.CONTENT1 + '）' : a.dep_approval_timeliness],
+        ['各部门审批时效', a.depApprovalTimeliness === '其他' && a.content1 ? '其他（' + a.content1 + '）' : a.depApprovalTimeliness],
         ['租赁地点', [...location, l.roomCode].map(displayName).filter(Boolean).join(' ')],
         ['租赁面积', unit(l.rentalArea, '㎡')],
         ['租赁时间', [l.startDate, l.endDate].filter(Boolean).join(' 至 ')],
