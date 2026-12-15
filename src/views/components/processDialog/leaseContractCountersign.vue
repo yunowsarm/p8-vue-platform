@@ -6,12 +6,23 @@
           <el-radio v-for="option in field.options" :key="option" :label="option">{{ option }}</el-radio>
         </el-radio-group>
         <el-input
-          v-if="field.key === 'dep_approval_timeliness' && isOtherTimeliness"
-          v-model="approval.CONTENT1"
+          v-if="field.key === 'depApprovalTimeliness' && isOtherTimeliness"
+          v-model="approval.content1"
           class="timeliness-detail"
           size="small"
           aria-label="其他审批时效详情"
           placeholder="请输入具体审批时效" />
+      </el-form-item>
+      <el-form-item label="涉及金额">
+        <el-input v-model.trim="approval.money" inputmode="decimal" placeholder="选填" clearable>
+          <template slot="append">元</template>
+        </el-input>
+      </el-form-item>
+      <el-form-item label="身份证号/信用代码">
+        <el-input v-model.trim="approval.idNumber" placeholder="选填，请输入身份证号/信用代码" clearable />
+      </el-form-item>
+      <el-form-item label="开户银行及账号">
+        <el-input v-model.trim="approval.bankAccount" placeholder="选填，请输入开户银行及账号" clearable />
       </el-form-item>
     </el-form>
     <el-alert v-if="selectionError || loadError" :title="selectionError || loadError" type="error" :closable="false">
@@ -35,6 +46,7 @@
 <script>
 import { P8Form as FormList } from 'p8-components-ui'
 import { approvalFields, approvalValues } from '../../product/ContractManage/shared/approvalFields'
+import { contractAttachments, uploadEntry } from '../../product/ContractManage/shared/contractAttachments'
 import { contractFormFromRecord, contractRecordId, propertyContractLink, queryContractRecord } from '../../product/ContractManage/shared/contractTemplate'
 import processApproveMixin from './tools/processApproveMixin'
 
@@ -54,7 +66,7 @@ export default {
   },
   computed: {
     isOtherTimeliness() {
-      return this.approval.dep_approval_timeliness === '其他'
+      return this.approval.depApprovalTimeliness === '其他'
     },
     contractIds() {
       const record = this.row[0] || {}
@@ -63,7 +75,7 @@ export default {
       return { leaseContractId, propertyContractId: propertyContractLink(record).id || lookupId }
     },
     selectionError() {
-      if (this.row.length !== 1 || !this.contractIds.leaseContractId || contractFormFromRecord(this.row[0]).templateKind.endsWith('_property')) {
+      if (this.row.length !== 1 || !this.contractIds.leaseContractId || !['', 'office_lease', 'factory_lease'].includes(contractFormFromRecord(this.row[0]).templateKind)) {
         return '请选择一份租赁合同发起会签'
       }
       return ''
@@ -80,7 +92,7 @@ export default {
         const { leaseContractId } = this.contractIds
         const lease = await queryContractRecord(this.$api, leaseContractId)
         this.approval = approvalValues(lease, this.row[0])
-        if (contractFormFromRecord(lease).templateKind.endsWith('_property')) throw new Error('请选择一份租赁合同发起会签')
+        if (!['', 'office_lease', 'factory_lease'].includes(contractFormFromRecord(lease).templateKind)) throw new Error('请选择一份租赁合同发起会签')
         this.leaseProperty = { leaseContractId, id: propertyContractLink(lease).id }
         const { propertyContractId } = this.contractIds
         if (!propertyContractId || propertyContractId === leaseContractId) throw new Error('当前租赁合同缺少有效的关联物业合同 ID')
@@ -117,11 +129,18 @@ export default {
       if (!propertyContractId || propertyContractId === leaseContractId) return
       const missing = approvalFields.find((field) => !field.options.includes(this.approval[field.key]))
       if (missing) return this.$message.warning('请选择' + missing.label)
-      const detail = this.isOtherTimeliness ? this.approval.CONTENT1.trim() : ''
+      const detail = this.isOtherTimeliness ? this.approval.content1.trim() : ''
       if (this.isOtherTimeliness && !detail) return this.$message.warning('请输入具体审批时效')
+      const amount = String(this.approval.money ?? '').trim()
+      if (amount && !/^\d+(?:\.\d+)?$/.test(amount)) return this.$message.warning('请填写有效的涉及金额')
       this.submitting = true
       try {
-        const saved = await this.$api['baseData.editContract']({ id: leaseContractId, ...this.approval, CONTENT1: detail })
+        const approval = { ...this.approval, content1: detail, money: amount || null }
+        // 编辑接口会重建附件关联，提交前重新读取，避免覆盖弹窗打开后新增的附件。
+        const lease = await queryContractRecord(this.$api, leaseContractId)
+        if (this.contractIds.leaseContractId !== leaseContractId) return
+        const uploadFiles = contractAttachments(lease, this.row[0]).map(uploadEntry)
+        const saved = await this.$api['baseData.editContract']({ id: leaseContractId, ...approval, uploadFiles })
         if (saved == null || String(saved) === 'false' || String(saved.result) === 'false' || saved.success === false) {
           throw new Error(saved?.message || saved?.resultMsg || '保存合同会签信息失败')
         }
@@ -130,7 +149,7 @@ export default {
           businessId: [leaseContractId],
           processDefinitionKey: this.processDefinitionKey,
           beforehandParams: { ...this.buildBeforehandParams(formParams), ...this.contractIds },
-          approveInfoMap: [{ ...record, ID: leaseContractId, ...this.contractIds, property_contract_id: propertyContractId }]
+          approveInfoMap: [{ ...record, ID: leaseContractId, ...this.contractIds }]
         })
         if (String(response?.result) === 'false') throw new Error(response?.message || response?.resultMsg || '提交租赁合同会签失败')
         this.$message.success('提交成功')

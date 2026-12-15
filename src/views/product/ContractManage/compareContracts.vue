@@ -1,7 +1,10 @@
 <template>
   <div class="contract-comparison" aria-label="租赁和物业合同对比" role="region">
     <template v-if="contractRows.length === 1 && contractRows[0]">
-      <approval-summary class="approval" :lease="selectedLeaseResult && selectedLeaseResult.details" :property="selectedProperty" :row="contractRows[0]" />
+      <div class="approval">
+        <approval-summary :lease="selectedLeaseResult && selectedLeaseResult.details" :property="selectedProperty" :row="contractRows[0]" />
+        <approval-attachments :key="leaseKey" :lease="selectedLeaseResult && selectedLeaseResult.details" :property="selectedProperty" :row="contractRows[0]" />
+      </div>
       <contract-editor :key="leaseKey" class="comparison-pane" contract-type="lease" :row="contractRows" read-only compare-with-template @lease-details="updateLeaseDetails" />
       <contract-editor
         v-if="propertyLink.id"
@@ -22,6 +25,7 @@
 </template>
 
 <script>
+import ApprovalAttachments from './shared/ApprovalAttachments.vue'
 import ApprovalSummary from './shared/ApprovalSummary.vue'
 import ContractEditor from './shared/ContractEditor.vue'
 import { contractFormFromRecord, contractRecordId, propertyContractLink } from './shared/contractTemplate'
@@ -32,7 +36,7 @@ function leaseRecordKey(record) {
 
 export default {
   name: 'CompareContracts',
-  components: { ContractEditor, ApprovalSummary },
+  components: { ContractEditor, ApprovalSummary, ApprovalAttachments },
   props: {
     row: {
       type: Array,
@@ -109,6 +113,7 @@ export default {
 }
 
 .approval {
+  min-width: 0;
   grid-column: 1 / -1;
 }
 

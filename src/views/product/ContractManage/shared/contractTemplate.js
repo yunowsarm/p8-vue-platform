@@ -1,6 +1,6 @@
 export const DEFAULT_TEMPLATE_KIND = 'factory_lease'
 
-export const TEMPLATE_KINDS = ['factory_lease', 'factory_property', 'office_lease', 'office_property']
+export const TEMPLATE_KINDS = ['factory_lease', 'factory_property', 'office_lease', 'office_property', 'elevator_lease']
 
 export const FIELD_DEFINITIONS = {
   code: { label: '合同编号' },
@@ -42,7 +42,44 @@ export const FIELD_DEFINITIONS = {
   totalSewage: { label: '月排污费', required: true, unit: '元', type: 'number' },
   prepaidElectricity: { label: '预交电费', required: true, unit: '元', type: 'numericText' },
   tenantPostcode: { label: '乙方邮编' },
-  totalElevator: { label: '月客梯运行维护费', required: true, unit: '元', type: 'number' }
+  totalElevator: { label: '月客梯运行维护费', unit: '元', type: 'number' },
+  lessorName: { label: '甲方名称' },
+  commercialTermsTitle: { label: '商务条款标题' },
+  generalTermsTitle: { label: '通用条款标题' },
+  streetNumber: { label: '门牌号' },
+  buildingNumber: { label: '楼号' },
+  propertyCertificateYear: { label: '不动产权证年份' },
+  propertyCertificateNumber: { label: '不动产权证号' },
+  registeredFactoryNumber: { label: '证载厂房号' },
+  rentalPurpose: { label: '租赁用途' },
+  renewalNoticeMonths: { label: '续租通知期限', unit: '月' },
+  depositMonths: { label: '保证金对应月数', unit: '月' },
+  utilityServiceCompany: { label: '公用设施服务公司' },
+  propertyServiceCompany: { label: '物业服务公司' },
+  designatedPropertyCompany: { label: '指定物业公司' },
+  lessorSigner: { label: '甲方签字人' },
+  lesseeSigner: { label: '乙方签字人' },
+  signLocation: { label: '签约地点' },
+  electricityUnitPrice: { label: '电度电价', unit: '元/度', type: 'numericText' },
+  capacityElectricityFee: { label: '容量电费', unit: '元/KVA/月', type: 'numericText' },
+  electricityPaymentDays: { label: '电费付款期限', unit: '天' },
+  lateFeePercentText: { label: '滞纳金比例' },
+  signYear: { label: '签约年份' },
+  signMonth: { label: '签约月份' },
+  signDay: { label: '签约日' },
+  elevatorType: { label: '电梯类型' },
+  elevatorCount: { label: '电梯数量', unit: '台', type: 'integer' },
+  elevatorStops: { label: '电梯停靠楼层' },
+  elevatorLoad: { label: '电梯载重', unit: '吨', type: 'number' },
+  elevatorPrice: { label: '电梯租金单价', unit: '元/月/平方米', type: 'number' },
+  elevatorFirstStartDate: { label: '首期开始日期', type: 'date' },
+  elevatorFirstEndDate: { label: '首期结束日期', type: 'date' },
+  elevatorFirstMonths: { label: '首期月数', unit: '月', type: 'integer' },
+  elevatorLessorSigner: { label: '甲方签字人' },
+  elevatorLesseeSigner: { label: '乙方签字人' },
+  elevatorLeaseArea: { label: '电梯租赁区域', derived: true },
+  elevatorAnnualRent: { label: '电梯年租金', unit: '元', type: 'number', derived: true },
+  elevatorAnnualRentCHN: { label: '电梯年租金大写', derived: true }
 }
 
 export const AMOUNT_SOURCE = {
@@ -51,7 +88,8 @@ export const AMOUNT_SOURCE = {
   VatCHN: 'includingVat',
   propertyCHN: 'totalProperty',
   sewageCHN: 'totalSewage',
-  elevatorCHN: 'totalElevator'
+  elevatorCHN: 'totalElevator',
+  elevatorAnnualRentCHN: 'elevatorAnnualRent'
 }
 
 const ENTITY_FIELDS = {
@@ -116,9 +154,34 @@ function parseTemplateValues(value) {
   }
 }
 
-function dateText(value) {
+export function dateText(value) {
   const date = String(value ?? '').match(/^\d{4}-\d{2}-\d{2}(?=$|[T\s])/)
   return date ? date[0] : ''
+}
+
+function isWritableTemplateField(field) {
+  return field !== 'code' && field !== 'company' && Object.prototype.hasOwnProperty.call(FIELD_DEFINITIONS, field) && !FIELD_DEFINITIONS[field].derived
+}
+
+export function normalizeTemplateDefaults(defaults) {
+  const values = {}
+  Object.entries(defaults || {}).forEach(([field, value]) => {
+    if (!isWritableTemplateField(field) || !['string', 'number'].includes(typeof value)) return
+    const text = String(value).trim()
+    if (!text || /^[_＿\s]+$/.test(text)) return
+
+    const { type } = FIELD_DEFINITIONS[field]
+    if (type === 'date') {
+      const date = dateText(text)
+      const utcDate = new Date(`${date}T00:00:00Z`)
+      if (date && Number.isFinite(utcDate.getTime()) && utcDate.toISOString().slice(0, 10) === date) values[field] = date
+      return
+    }
+    if ((type === 'integer' || field === 'termType') && !/^\d+$/.test(text)) return
+    if (['number', 'integer', 'numericText'].includes(type) && (!/^\d+(?:\.\d+)?$/.test(text) || !Number.isFinite(Number(text)))) return
+    values[field] = type === 'number' || type === 'integer' ? Number(text) : text
+  })
+  return values
 }
 
 export function contractFormFromRecord(record = {}) {
@@ -152,7 +215,7 @@ export function contractFormFromRecord(record = {}) {
 export function buildValueList(values, fields) {
   const valueList = {}
   fields.forEach((field) => {
-    if (field === 'code' || field === 'company' || !Object.prototype.hasOwnProperty.call(FIELD_DEFINITIONS, field)) return
+    if (!isWritableTemplateField(field)) return
     const { type } = FIELD_DEFINITIONS[field]
     const value = String(values[field] ?? '').trim()
     if (type === 'number' || type === 'integer') {

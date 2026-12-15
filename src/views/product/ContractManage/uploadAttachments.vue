@@ -41,39 +41,8 @@
 
 <script>
 import { saveAs } from 'file-saver'
-import { contractFormFromRecord, contractRecordId, queryContractRecord, recordField } from './shared/contractTemplate'
-
-const categories = ['所租房屋平面图', '甲方营业执照复印件', '乙方营业执照复印件', '乙方法人或实际负责人身份证复印件', '其他附件']
-
-function storageName(data) {
-  const path = data.filePath || data.fileUrl || data.url || ''
-  return String(path).split(/[\\/]/).filter(Boolean).pop()
-}
-
-// 平台按文件存储名重新关联附件，旧关联 ID 仅用于下载和移除。
-function uploadEntry({ data, name }) {
-  const filePath = storageName(data)
-  if (!filePath) throw new Error('附件“' + name + '”缺少文件路径，已停止保存，请重新加载')
-  return {
-    name,
-    fileName: name,
-    filePath,
-    url: filePath,
-    fileType: data.fileType,
-    type: data.type,
-    confidentialite: data.confidentialite,
-    moduleId: data.moduleId
-  }
-}
-
-function attachment(data, local) {
-  return {
-    data,
-    local,
-    id: data.id || data.attachmentId || data.ID || data.fileId,
-    name: data.fileName || data.name || data.originalFileName || local?.name || storageName(data) || '未命名附件'
-  }
-}
+import { contractFormFromRecord, contractRecordId, queryContractRecord } from './shared/contractTemplate'
+import { categories, storageName, uploadEntry, attachment, contractAttachments, attachmentBlob } from './shared/contractAttachments'
 
 export default {
   name: 'ContractUploadAttachments',
@@ -123,13 +92,9 @@ export default {
         const record = await queryContractRecord(this.$api, this.contractId)
         if (version !== this.version) return
         this.code = contractFormFromRecord(record).code || contractFormFromRecord(this.row[0]).code
-        const raw = recordField(record, 'uploadFiles') ?? recordField(this.row[0], 'uploadFiles') ?? []
-        const files = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw
-        if (!Array.isArray(files)) throw new Error('合同附件格式异常，请重新加载')
-        files.forEach((entry) => {
-          const file = typeof entry === 'string' ? { filePath: entry } : entry
-          const group = this.groups.find((item) => item.type === file.type) || this.groups[this.groups.length - 1]
-          group.files.push(attachment(file))
+        contractAttachments(record, this.row[0]).forEach((file) => {
+          const group = this.groups.find((item) => item.type === file.data.type) || this.groups[this.groups.length - 1]
+          group.files.push(file)
         })
       } catch (error) {
         if (version === this.version) this.error = error?.head?.message || error.message || '合同附件加载失败'
@@ -163,9 +128,7 @@ export default {
     async download(item) {
       try {
         if (item.local) return saveAs(item.local, item.name)
-        const response = await this.$api['attachment.download']({ attachmentId: item.id }, { responseType: 'blob' })
-        const blob = response?.data ?? response
-        if (!(blob instanceof Blob) || /json|text\/html/i.test(blob.type)) throw new Error('附件下载失败')
+        const blob = await attachmentBlob(this.$api, item.id)
         saveAs(blob, item.name)
       } catch (error) {
         this.$message.error(error?.head?.message || error.message || '附件下载失败')
