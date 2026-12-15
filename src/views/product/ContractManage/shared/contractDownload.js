@@ -1,21 +1,11 @@
+import { contractFormFromRecord, queryContractRecord } from './contractTemplate'
+
 const WORD_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
-function decodeFilename(filename) {
-  try {
-    return decodeURIComponent(filename)
-  } catch {
-    return filename
-  }
-}
-
-function wordFilename(disposition, templateKind) {
-  const encoded = disposition.match(/(?:^|;)\s*filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i)?.[1]
-  const plain = disposition.match(/(?:^|;)\s*filename\s*=\s*(?:"([^"]+)"|([^;]+))/i)
-  const filename = decodeFilename((encoded || plain?.[1] || plain?.[2] || '').trim())
-    .split(/[\\/]/)
-    .pop()
-    .trim()
-  return /\.docx$/i.test(filename) ? filename : `${templateKind || '合同'}.docx`
+function wordFilename(templateKind, code) {
+  const type = templateKind === 'elevator_lease' ? '电梯租赁协议' : templateKind?.endsWith('_property') ? '物业合同' : '租赁合同'
+  const safeCode = code.replace(/[\\/:*?"<>|]/g, '_')
+  return `${type}_${safeCode}.docx`
 }
 
 async function downloadErrorMessage(body) {
@@ -47,10 +37,18 @@ export async function downloadContract(api, { code, id, templateKind } = {}) {
   id = String(id ?? '').trim()
   if (!code && !id) throw new Error('缺少合同编号或 ID')
 
-  const endpoint = code ? 'baseData.downloadTemplate' : 'baseData.contractReport'
+  // 列表中的子合同只有关联 ID，文件名必须使用子合同自己的编号。
+  const byId = !code
+  if (byId) {
+    const detail = contractFormFromRecord(await queryContractRecord(api, id))
+    code = detail.code.trim()
+    templateKind = detail.templateKind || templateKind
+    if (!code) throw new Error('缺少合同编号，无法生成下载文件名')
+  }
+  const endpoint = byId ? 'baseData.contractReport' : 'baseData.downloadTemplate'
   let response
   try {
-    response = await api[endpoint](code ? { code } : { id }, { responseType: 'blob' })
+    response = await api[endpoint](byId ? { id } : { code }, { responseType: 'blob' })
   } catch (error) {
     const message = await downloadErrorMessage(error?.response?.data ?? error)
     const fallback = error?.response?.status === 404 ? '未找到合同或合同条款' : error?.message || '合同下载失败'
@@ -59,11 +57,10 @@ export async function downloadContract(api, { code, id, templateKind } = {}) {
 
   const blob = response?.data ?? response
   const headers = response?.headers
-  const disposition = headers?.['content-disposition'] || headers?.['Content-Disposition'] || ''
   const contentType = String(headers?.['content-type'] || headers?.['Content-Type'] || blob?.type || '').toLowerCase()
   if (!(await isWordBlob(blob, contentType))) {
     const message = await downloadErrorMessage(response?.head ? response : blob)
     throw new Error(message || '合同下载失败')
   }
-  return { blob, filename: wordFilename(disposition, templateKind) }
+  return { blob, filename: wordFilename(templateKind, code) }
 }

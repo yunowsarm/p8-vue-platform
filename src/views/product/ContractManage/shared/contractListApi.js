@@ -2,12 +2,13 @@ import { contractRecordId, dateText, propertyContractLink, recordField } from '.
 import { downloadContract } from './contractDownload'
 
 // 列表使用小驼峰字段，保留原记录供合同编辑、附件和会签组件使用。
-export function contractListRow(record, companies, locations) {
+export function contractListRow(record, companies, locations, rooms) {
   const get = (key) => recordField(record, key)
   const link = propertyContractLink(record)
   const company = companies?.get(String(get('relativePerson')))
   const location = ['building', 'region', 'floor'].map((key) => locations?.get(String(get(key)))).filter(Boolean)
-  if (get('roomCode')) location.push(get('roomCode'))
+  const room = rooms?.get(String(get('roomId')))
+  if (room) location.push(room)
   return {
     record,
     id: contractRecordId(record),
@@ -24,6 +25,7 @@ export function contractListRow(record, companies, locations) {
     endDate: dateText(get('endDateFormat') || get('endDate')),
     location: get('gridName') || get('leaseLocation') || location.join(' '),
     status: String(get('approveStatus') ?? '0'),
+    elevatorId: String(get('elevatorContractId') ?? '').trim(),
     propertyId: link.id,
     bound: Boolean(link.id || link.exists)
   }
@@ -38,11 +40,12 @@ export const contractListApi = {
     return api['yqRequestApi.getContractListApi'](params)
   },
 
-  // 待接入：remove(api, { id })，后端删除失败时抛出错误。
-  remove: null,
-
-  async download(api, row, property) {
-    if (property) {
+  async download(api, row, key) {
+    if (key === 'downloadElevator') {
+      if (!row.elevatorId) throw new Error('缺少关联电梯协议 ID')
+      return downloadContract(api, { id: row.elevatorId, templateKind: 'elevator_lease' })
+    }
+    if (key === 'downloadProperty') {
       if (!row.propertyId) throw new Error('缺少关联物业合同 ID')
       const templateKind = row.templateKind === 'office_lease' ? 'office_property' : row.templateKind === 'factory_lease' ? 'factory_property' : undefined
       return downloadContract(api, { id: row.propertyId, templateKind })

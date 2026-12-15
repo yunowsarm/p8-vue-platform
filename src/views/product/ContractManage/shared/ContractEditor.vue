@@ -8,7 +8,7 @@
           <el-button type="primary" plain :loading="saveAction === 'close'" :disabled="!canEdit" @click="saveTemplate(true)">保存并关闭</el-button>
         </div>
 
-        <el-drawer v-if="elevatorOpen" :visible.sync="elevatorOpen" title="电梯租赁协议" size="96%" append-to-body :wrapper-closable="false">
+        <el-drawer v-if="elevatorOpen" :visible.sync="elevatorOpen" title="电梯租赁协议" size="100%" custom-class="lease-list-editor" append-to-body :wrapper-closable="false">
           <elevator-contract :row="[savedElevator || savedLease]" @agreement-saved="rememberAgreement" @close="elevatorOpen = false" />
         </el-drawer>
         <section class="contract-preview" :aria-label="contractTitle + '正文'">
@@ -50,6 +50,7 @@
           <el-alert v-if="loadError" :title="loadError" type="error" :closable="false">
             <el-button size="mini" type="text" @click="loadContract">重新加载</el-button>
           </el-alert>
+          <slot v-if="!loading && !loadError" name="approval-summary" :attributes="contractAttribute" :values="values" :display="displayFieldValue" />
           <ul v-loading="loading" ref="preview" class="drop-list" :tabindex="compareWithTemplate ? 0 : undefined" @drop.prevent="drop" @dragover.prevent="onDragOver" @dragleave="onDragLeave">
             <li
               v-for="(clause, index) in clauses"
@@ -171,19 +172,23 @@
                       @input="updateLocation"
                       @focus="locateFields(locationFields)" />
                   </el-form-item>
-                  <el-form-item v-else-if="key === 'roomCode' && premisesType === 'office'" :key="key" label="房间号" for="contract-attribute-roomCode">
+                  <el-form-item
+                    v-else-if="premisesType === 'office' && (key === 'buildingNumber' || key === 'roomId')"
+                    :key="key"
+                    :label="fieldDefinitions[key].label"
+                    :for="'contract-attribute-' + key">
                     <el-select
-                      id="contract-attribute-roomCode"
-                      :value="values.roomCode"
-                      :loading="roomsLoading"
-                      placeholder="请选择房间号"
+                      :id="'contract-attribute-' + key"
+                      :value="values[key]"
+                      :loading="key === 'roomId' && roomsLoading"
+                      :placeholder="'请选择' + fieldDefinitions[key].label"
                       class="full-width"
                       filterable
                       clearable
-                      @focus="locateFields(['roomCode'])"
-                      @visible-change="loadRooms"
-                      @input="updateField('roomCode', $event)">
-                      <el-option v-for="room in roomOptions" :key="room.value" :value="room.value" :label="room.label" />
+                      @focus="locateFields([key])"
+                      @visible-change="key === 'roomId' && loadRooms($event)"
+                      @input="updateField(key, $event)">
+                      <el-option v-for="option in fieldOptions(key)" :key="option.value" :value="option.value" :label="option.label" />
                     </el-select>
                   </el-form-item>
                   <el-form-item v-else :key="key" :label="fieldDefinitions[key].label" :for="'contract-attribute-' + key" :required="key === 'mainContractCode' || fieldDefinitions[key].required">
@@ -203,7 +208,8 @@
                       v-else
                       :id="'contract-attribute-' + key"
                       :value="fieldValue(key)"
-                      :readonly="isBoundField(key) || isDerived(key)"
+                      :disabled="isBoundField(key)"
+                      :readonly="isDerived(key)"
                       :placeholder="key === 'freeParking' && values.unitArea ? '按租赁面积计算' : '请输入' + fieldDefinitions[key].label"
                       @input="updateField(key, $event)"
                       @focus="locateFields([key])">
@@ -229,7 +235,7 @@ import { loadContractEnterprises } from './contractEnterprise'
 import { downloadContract } from './contractDownload'
 import ContractInlineField from './ContractInlineField.vue'
 import { compareClauseOrder, insertClauseOrder, normalizeClauseIndex } from './clauseOrder'
-import { getOfficeRegions, loadContractLocationTree, loadOfficeRooms } from './contractLocation'
+import { getOfficeRegions, loadContractLocationTree, loadOfficeBuildingList, loadOfficeRooms, officeBuildingNumber } from './contractLocation'
 import {
   AMOUNT_SOURCE,
   FIELD_DEFINITIONS,
@@ -252,7 +258,7 @@ function floorLabel(floor) {
   const digits = '零一二三四五六七八九'
   for (const value of [floor?.NAME, floor?.CODE]) {
     const text = String(value || '').trim()
-    const chinese = text.match(/([一二三四五六七八九十]+)[楼层]$/)
+    const chinese = text.match(/([一二三四五六七八九十]+)[楼层]?$/)
     if (chinese) return chinese[1] + '层'
     const match = text.match(/(?:^|[-－])0*(\d{1,2})(?:层|楼|F)?$/i)
     if (!match || !Number(match[1])) continue
@@ -296,7 +302,7 @@ const locationFields = ['building', 'region', 'floor']
 const receptionLeaseFields = ['rentalArea', 'startDate', 'endDate', 'rentPrice', 'totalRent', 'termType', 'electrical']
 const receptionPremisesFields = {
   factory: [...locationFields, 'rStartDate', 'rEndDate', 'capacity', 'rentalFee'],
-  office: ['region', 'roomCode', 'tenantAddress', 'tenantPhone']
+  office: ['region', 'roomId', 'tenantAddress', 'tenantPhone']
 }
 const leaseCalculationFields = ['rentPrice', 'totalRent', 'includingVat', 'capacity', 'rentalFee', 'electrical', 'unitArea', 'freeParking']
 const feeFields = ['propertyPrice', 'totalProperty', 'sewagePrice', 'totalSewage', 'sewageDeposit']
@@ -306,7 +312,7 @@ const areaCalculations = [
   ['totalProperty', 'propertyPrice'],
   ['totalSewage', 'sewagePrice']
 ]
-const inheritedFields = [...locationFields, 'roomCode', 'rentalArea', 'startDate', 'endDate', 'totalMonth']
+const inheritedFields = [...locationFields, 'roomId', 'rentalArea', 'startDate', 'endDate', 'totalMonth']
 const propertyValueFields = [
   'mainContractCode',
   'mainContractSignDate',
@@ -381,6 +387,7 @@ export default {
       values: {},
       templateKind: this.contractType === 'elevator' ? 'elevator_lease' : 'factory_' + this.contractType,
       boundLease: null,
+      mainCodeLocked: false,
       downloading: false,
       savedLease: null,
       elevatorOpen: false,
@@ -399,6 +406,7 @@ export default {
       receptionFill: [],
       companyList: [],
       floorTreeData: [],
+      officeBuildings: null,
       rooms: null,
       roomsLoading: false,
       cascaderProps: { value: 'ID', label: 'NAME', children: 'children', checkStrictly: true }
@@ -471,7 +479,7 @@ export default {
       if (this.premisesType === 'office') {
         fields.add('buildingNumber')
         fields.add('region')
-        fields.add('roomCode')
+        fields.add('roomId')
       }
       if (this.contractType === 'lease') {
         if (this.premisesType === 'office') {
@@ -514,14 +522,18 @@ export default {
         return { key, ...FIELD_DEFINITIONS[key], value: this.displayFieldValue(key) }
       })
     },
+    buildingNumberOptions() {
+      const numbers = new Set((this.officeBuildings || []).map(officeBuildingNumber).filter(Boolean))
+      return [...numbers].sort((a, b) => Number(a) - Number(b)).map((value) => ({ value, label: value }))
+    },
     roomOptions() {
       const regions = this.officeRegions.filter((region) => !this.values.region || region.ID === this.values.region)
       const floors = new Set(regions.flatMap((region) => [region.ID, ...(region.children || []).map((floor) => floor.ID)]))
-      const names = new Set()
+      const options = new Map()
       for (const room of this.rooms || []) {
-        if (floors.has(room.floorId) || (!this.values.region && !this.floorTreeData.length)) names.add(room.name)
+        if (floors.has(room.floorId) || (!this.values.region && !this.floorTreeData.length)) options.set(room.id, { value: room.id, label: room.name })
       }
-      return [...names].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true })).map((value) => ({ value, label: value }))
+      return [...options.values()].sort((a, b) => a.label.localeCompare(b.label, 'zh-CN', { numeric: true }))
     },
     officeRegions() {
       return getOfficeRegions(this.floorTreeData, this.values.buildingNumber)
@@ -538,7 +550,10 @@ export default {
   },
   watch: {
     premisesType(type) {
-      if (type === 'office' && !this.readOnly) this.loadRooms(true)
+      if (type === 'office') {
+        this.loadRooms(true)
+        if (!this.readOnly) this.loadOfficeBuildings()
+      }
     }
   },
   mounted() {
@@ -805,8 +820,9 @@ export default {
       return this.switchTemplate(this.isElevator ? 'elevator_lease' : (this.boundPremisesType || 'factory') + '_property')
     },
     isBoundField(field) {
-      if (this.isElevator && this.isEditMode && ['company', 'mainContractCode'].includes(field)) return true
-      return Boolean(this.boundLease && (['mainContractCode', 'company'].includes(field) || (field === 'mainContractSignDate' && this.boundLease.values.signDate)))
+      if (field === 'mainContractCode') return this.mainCodeLocked || Boolean(this.boundLease)
+      if (this.isElevator && this.isEditMode && field === 'company') return true
+      return Boolean(this.boundLease && (field === 'company' || (field === 'mainContractSignDate' && this.boundLease.values.signDate)))
     },
     switchTemplate(kind, defaultCode = '') {
       if (this.readOnly || this.isEditMode || this.saving || !TEMPLATE_KINDS.includes(kind) || !matchesType(kind, this.contractType)) return
@@ -846,7 +862,9 @@ export default {
         }
         this.items = this.withOriginalClauses(this.ensureClauses(items))
         this.contractAttribute = { code: defaultCode, company: this.boundLease?.company || '' }
+        this.mainCodeLocked = this.contractType !== 'lease' && Boolean(values.mainContractCode?.trim())
         this.values = values
+        if (this.isElevator && (values.elevatorFirstStartDate || values.elevatorFirstEndDate)) this.updateFirstMonths(values)
         this.fillMissingTotals()
         if (this.$refs.preview) this.$refs.preview.scrollTop = 0
       } catch (error) {
@@ -856,6 +874,11 @@ export default {
       }
     },
     resolveLeaseLabels({ labels, company, values }) {
+      if (values.roomId) {
+        this.loadRooms(true).then(() => {
+          labels.room = this.rooms?.find(({ id }) => id === values.roomId)?.name || ''
+        })
+      }
       this._enterpriseLoading.then(() => {
         labels.company = this.companyList.find((option) => option.value === company)?.label || ''
       })
@@ -882,11 +905,11 @@ export default {
         if (!form.code) throw new Error('合同编号不存在，无法加载编辑数据')
         if (form.templateKind && !matchesType(form.templateKind, this.contractType)) throw new Error('该合同与当前页面的类型不匹配')
         if (emitLeaseDetails) {
-          form.labels = { company: '', location: [] }
+          form.labels = { company: '', location: [], room: '' }
           this.resolveLeaseLabels(form)
         }
         details = form
-        if (this.compareWithTemplate) this.$emit(emitLeaseDetails ? 'lease-details' : 'property-details', { record, details })
+        if (this.compareWithTemplate && !this.isElevator) this.$emit(emitLeaseDetails ? 'lease-details' : 'property-details', { record, details })
         const clauseApi = this.compareWithTemplate ? 'baseData.compareTemplate' : 'baseData.getTemplateNew'
         const items = this.ensureClauses(await this.$api[clauseApi]({ code: form.code }))
         const kind = [form.templateKind, items[0].templateKind].find((value) => TEMPLATE_KINDS.includes(value)) || this.templateKind
@@ -901,7 +924,9 @@ export default {
           const date = moment(signParts.map((key) => form.values[key]).join('-'), 'YYYY-M-D', true)
           if (date.isValid()) form.values.signDate = date.format('YYYY-MM-DD')
         }
+        this.mainCodeLocked = this.contractType !== 'lease' && Boolean(form.values.mainContractCode?.trim())
         this.values = form.values
+        if (this.isElevator && !this.readOnly && !this.values.elevatorFirstMonths) this.updateFirstMonths(this.values)
         this.boundLease = form.parentLease || null
       } catch (error) {
         this.loadError = this.requestError(error, '加载合同详情失败')
@@ -942,6 +967,7 @@ export default {
     },
     displayFieldValue(field, emptyValue = '') {
       const value = this.fieldValue(field)
+      if (field === 'roomId') return this.rooms?.find(({ id }) => id === value)?.name || emptyValue
       if (value === '') return emptyValue
       const options = this.fieldOptions(field)
       return options?.find((option) => option.value === value)?.label ?? value
@@ -958,11 +984,12 @@ export default {
         this.updateLocation(path ? path.map(({ ID }) => ID) : this.locationPath.slice(0, level))
         return
       }
+      if (field === 'buildingNumber' && this.values[field] === value) return
       const previous = this.receptionFill.length ? { ...this.values } : null
       this.$set(this.values, field, value ?? '')
       if (field === 'buildingNumber' && this.premisesType === 'office') {
         this.$set(this.values, 'region', '')
-        this.$set(this.values, 'roomCode', '')
+        this.$set(this.values, 'roomId', '')
       }
       this.updateCalculatedFields(field)
       if (previous) {
@@ -984,6 +1011,7 @@ export default {
     updateCalculatedFields(field, values = this.values, onlyField) {
       const { startDate, endDate, rStartDate, rEndDate, rentalArea, unitArea } = values
       const shouldUpdate = (target, sources) => (!onlyField || target === onlyField) && sources.includes(field)
+      if (this.isElevator && shouldUpdate('elevatorFirstMonths', ['elevatorFirstStartDate', 'elevatorFirstEndDate'])) this.updateFirstMonths(values)
       if (shouldUpdate('totalMonth', ['startDate', 'endDate'])) this.updateMonths('totalMonth', startDate, endDate, values)
       if (shouldUpdate('riod', ['rStartDate', 'rEndDate'])) this.updateMonths('riod', rStartDate, rEndDate, values)
       areaCalculations.forEach(([total, standard]) => {
@@ -999,12 +1027,15 @@ export default {
         this.updateCalculation('freeParking', rentalArea, unitArea, (area, space) => (area > 0 && space > 0 ? Math.max(1, Math.floor(area / space)) : 0), values)
       }
     },
+    updateFirstMonths(values) {
+      this.updateMonths('elevatorFirstMonths', values.elevatorFirstStartDate, values.elevatorFirstEndDate, values)
+    },
     updateMonths(field, from, to, values) {
       const start = moment(from, 'YYYY-MM-DD', true)
       const end = moment(to, 'YYYY-MM-DD', true)
       if (start.isValid() && end.isValid() && !end.isBefore(start)) {
         this.$set(values, field, Math.max(1, Math.ceil(end.diff(start, 'months', true))))
-      } else if (!from || !to) {
+      } else if (!from || !to || field === 'elevatorFirstMonths') {
         this.$set(values, field, '')
       }
     },
@@ -1017,7 +1048,8 @@ export default {
     },
     fieldOptions(field) {
       if (field === 'company') return this.companyList
-      if (field === 'roomCode' && this.premisesType === 'office') return this.roomOptions
+      if (field === 'buildingNumber' && this.premisesType === 'office') return this.buildingNumberOptions
+      if (field === 'roomId' && this.premisesType === 'office') return this.roomOptions
       if (!locationFields.includes(field)) return
       const buildings = this.floorTreeData
       const selectedBuilding = buildings.find(({ ID }) => ID === this.locationPath[0])
@@ -1051,8 +1083,8 @@ export default {
       if (this.isElevator && this.values.floor !== path?.[2]) this.$set(this.values, 'elevatorStops', this.stopForFloor(path?.[2]))
       const keys = this.premisesType === 'office' ? ['region'] : locationFields
       keys.forEach((key, index) => this.$set(this.values, key, (path && path[index]) || ''))
-      if (this.premisesType === 'office' && previousRegion !== this.values.region && this.values.roomCode && !this.roomOptions.some((room) => room.value === this.values.roomCode)) {
-        this.$set(this.values, 'roomCode', '')
+      if (this.premisesType === 'office' && previousRegion !== this.values.region && this.values.roomId && !this.roomOptions.some((room) => room.value === this.values.roomId)) {
+        this.$set(this.values, 'roomId', '')
       }
     },
     highlightFields(fields) {
@@ -1181,6 +1213,7 @@ export default {
         if (this.isElevator) this.$emit('agreement-saved', { ...snapshot, id: contractRecordId(this.row[0] || (this.isEditMode && this.parentLease) || {}) })
         this.contractAttribute.code = code
         this.isEditMode = true
+        if (this.contractType !== 'lease') this.mainCodeLocked = true
         this.$message.success('保存成功')
         this.$emit(closeAfterSave ? 'close' : 'save-success')
       } catch (error) {
@@ -1221,9 +1254,17 @@ export default {
         return false
       }
     },
+    async loadOfficeBuildings() {
+      if (this.officeBuildings) return
+      try {
+        this.officeBuildings = await loadOfficeBuildingList(this.$api)
+      } catch (error) {
+        this.$message.error(error.message || '获取办公楼信息失败')
+      }
+    },
     async getFloorData() {
       try {
-        this.floorTreeData = await loadContractLocationTree(this.$api)
+        this.floorTreeData = await loadContractLocationTree(this.$api, { useFloorLocation: true })
       } catch (error) {
         this.$message.error(error.message || '获取楼栋信息失败')
       }
