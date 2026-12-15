@@ -19,7 +19,7 @@
           <el-button @click="reset">重置</el-button>
         </el-form-item>
       </el-form>
-      <el-button size="small" icon="el-icon-refresh" title="刷新" aria-label="刷新" @click="load" />
+      <el-button size="small" icon="el-icon-refresh" title="刷新" aria-label="刷新" @click="refresh" />
       <el-popover placement="bottom-end" trigger="click" title="显示列">
         <el-checkbox-group v-model="visibleKeys" class="lease-columns">
           <el-checkbox v-for="column in columns" :key="column.key" :label="column.key" :disabled="column.key === 'code'">{{ column.label }}</el-checkbox>
@@ -35,12 +35,13 @@
             {{ error }}
             <el-button type="text" @click="load">重试</el-button>
           </span>
-          <span v-else-if="!loading">{{ pageReady ? '暂无符合条件的合同' : '租赁合同分页接口待接入' }}</span>
+          <span v-else-if="!loading">暂无符合条件的合同</span>
         </template>
         <el-table-column v-for="column in visibleColumns" :key="column.key" :prop="column.key" :label="column.label" :min-width="column.width" :align="column.align || 'center'" show-overflow-tooltip>
           <template #default="{ row }">
             <el-button v-if="column.key === 'code' && row.code" type="text" class="contract-code" @click="run('viewLease', row)">{{ row.code }}</el-button>
             <span v-else>{{ display(row[column.key]) }}</span>
+            <small v-if="column.secondary" class="contract-detail">{{ display(row[column.secondary]) }}</small>
           </template>
         </el-table-column>
         <el-table-column label="审批状态" width="146" align="center">
@@ -49,21 +50,9 @@
             <span v-else>{{ display(row.status) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="148" fixed="right" align="center">
+        <el-table-column label="操作" width="234" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button type="text" :disabled="disabled('submit', row)" @click="run('submit', row)">提交</el-button>
-            <el-divider direction="vertical" />
-            <el-dropdown trigger="click" @command="run($event, row)">
-              <el-button type="text">
-                更多
-                <i class="el-icon-arrow-down" />
-              </el-button>
-              <el-dropdown-menu slot="dropdown">
-                <el-dropdown-item v-for="action in availableActions(row)" :key="action.key" :command="action.key" :divided="action.divided" :disabled="disabled(action.key, row)">
-                  {{ action.label }}
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </el-dropdown>
+            <contract-actions :row="row" :disabled="disabled" @run="run($event, row)" />
           </template>
         </el-table-column>
       </el-table>
@@ -99,8 +88,11 @@
 
 <script>
 import { saveAs } from 'file-saver'
+import { loadContractEnterprises } from './shared/contractEnterprise'
+import { loadContractLocationTree } from './shared/contractLocation'
 import { contractListApi, contractListRow } from './shared/contractListApi'
-import { columns, statuses, actions, availableActions, actionDisabled } from './shared/contractListConfig'
+import ContractActions from './shared/ContractActions.vue'
+import { columns, statuses, actions, tableColumns, actionDisabled } from './shared/contractListConfig'
 
 const leaseEditor = () => import('./leaseContract/index.vue')
 const propertyEditor = () => import('./propertyContract/index.vue')
@@ -121,7 +113,7 @@ const emptyFilters = () => ({ code: '', enterpriseFullname: '', approveStatus: '
 
 export default {
   name: 'LeaseContractList',
-  components: { ProcessDialogView: () => import('@/views/components/processDialogView/index.vue') },
+  components: { ContractActions, ProcessDialogView: () => import('@/views/components/processDialogView/index.vue') },
   data() {
     return {
       columns,
@@ -130,7 +122,7 @@ export default {
       filters: emptyFilters(),
       query: emptyFilters(),
       current: 1,
-      size: 20,
+      size: 10,
       total: 0,
       rows: [],
       loading: false,
@@ -143,11 +135,8 @@ export default {
     }
   },
   computed: {
-    pageReady() {
-      return Boolean(contractListApi.page)
-    },
     visibleColumns() {
-      return columns.filter((column) => this.visibleKeys.includes(column.key))
+      return tableColumns(this.visibleKeys)
     },
     title() {
       const action = actions.find((item) => item.key === this.panel)
@@ -164,7 +153,7 @@ export default {
     '$route.query.receptionId': {
       immediate: true,
       handler(id) {
-        if (id && this.$route.path === '/zulinhetongguanli/LeaseContract' && !this.panel) this.run('create')
+        if (id && this.$route.path === '/zulinhetongguanli' && !this.panel) this.run('create')
       }
     }
   },
@@ -175,7 +164,6 @@ export default {
     this.requestId++
   },
   methods: {
-    availableActions,
     display(value) {
       return value === '' || value == null ? '—' : value
     },
@@ -198,8 +186,22 @@ export default {
       this.current = 1
       this.load()
     },
+    refresh() {
+      this._companies = null
+      this._locations = null
+      this.load()
+    },
+    lookup(key, loader) {
+      if (!this[key]) {
+        this[key] = loader(this.$api).catch((error) => {
+          this[key] = null
+          this.$message.warning(error?.head?.message || error?.message || '合同关联信息加载失败')
+          return null
+        })
+      }
+      return this[key]
+    },
     async load() {
-      if (!this.pageReady) return
       const request = ++this.requestId
       this.loading = true
       this.error = ''
@@ -213,7 +215,23 @@ export default {
           this.current = last
           return this.load()
         }
-        this.rows = records.map(contractListRow)
+        const [companies, locations] = records.length
+          ? await Promise.all([
+              this.lookup('_companies', loadContractEnterprises),
+              this.lookup('_locations', async (api) => {
+                const names = new Map()
+                const collect = (nodes) =>
+                  nodes.forEach((node) => {
+                    names.set(node.ID, node.NAME)
+                    if (node.children) collect(node.children)
+                  })
+                collect(await loadContractLocationTree(api))
+                return names
+              })
+            ])
+          : []
+        if (request !== this.requestId) return
+        this.rows = records.map((record) => contractListRow(record, companies, locations))
       } catch (error) {
         if (request !== this.requestId) return
         this.rows = []
@@ -307,7 +325,20 @@ export default {
     flex: 1;
     min-height: 0;
   }
+  .contract-detail {
+    display: block;
+    color: #68778c;
+    font-size: 12px;
+    line-height: 18px;
+    font-variant-numeric: tabular-nums;
+  }
+  .table-area ::v-deep .el-table td {
+    padding: 7px 0;
+  }
   .contract-code {
+    padding: 0;
+    line-height: 21px;
+    vertical-align: middle;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;

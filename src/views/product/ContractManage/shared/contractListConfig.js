@@ -1,13 +1,13 @@
 export const columns = [
+  { key: 'code', label: '合同编号', width: 176, align: 'left', secondary: 'createTime', combinedLabel: '合同编号 / 创建时间' },
   { key: 'createTime', label: '创建时间', width: 168 },
-  { key: 'code', label: '合同编号', width: 156 },
-  { key: 'enterpriseFullname', label: '企业全称', width: 215 },
-  { key: 'contactName', label: '联系人', width: 96 },
+  { key: 'enterpriseFullname', label: '企业全称', width: 210, align: 'left' },
+  { key: 'contactName', label: '联系人', width: 135, align: 'left', secondary: 'contactPhone', combinedLabel: '联系人 / 电话' },
   { key: 'contactPhone', label: '联系电话', width: 132 },
-  { key: 'rentalArea', label: '租赁面积（㎡）', width: 128, align: 'right' },
-  { key: 'startDate', label: '租赁开始日期', width: 125 },
-  { key: 'endDate', label: '租赁结束日期', width: 125 },
-  { key: 'location', label: '租赁地点', width: 156 }
+  { key: 'location', label: '租赁地点', width: 145, align: 'left' },
+  { key: 'rentalArea', label: '租赁面积（㎡）', width: 130, align: 'right' },
+  { key: 'startDate', label: '租赁开始日期', width: 136, secondary: 'endDate', combinedLabel: '租赁起止日期' },
+  { key: 'endDate', label: '租赁结束日期', width: 125 }
 ]
 
 export const statuses = {
@@ -18,25 +18,53 @@ export const statuses = {
   5: { label: '物业合同未绑定', type: 'info' }
 }
 
-// 按钮顺序、显隐及禁用条件只在这里维护。
+export function tableColumns(visibleKeys) {
+  const result = []
+  const visible = new Set(visibleKeys)
+  for (const column of columns) {
+    if (!visible.has(column.key)) continue
+    if (column.secondary && visible.delete(column.secondary)) {
+      result.push({ ...column, label: column.combinedLabel })
+    } else {
+      result.push({ ...column, secondary: null })
+    }
+  }
+  return result
+}
+
+// 未指定分组的行操作直接显示在表格内。
 export const actions = [
   { key: 'create', label: '新建租赁合同' },
-  { key: 'submit', label: '提交', title: '合同审批', disabled: ['1', '5'] },
-  { key: 'progress', label: '查看流程图', disabled: ['0', '5'] },
-  { key: 'attachments', label: '上传附件', title: '上传合同相关附件', disabled: ['1'] },
-  { key: 'viewLease', label: '查看租赁合同', divided: true },
-  { key: 'editLease', label: '修改租赁合同', disabled: ['1', '2'] },
-  { key: 'bindProperty', label: '绑定物业合同', bound: false },
-  { key: 'editProperty', label: '修改物业合同', bound: true, disabled: ['1', '2'] },
-  { key: 'viewProperty', label: '查看物业合同', bound: true },
-  { key: 'elevator', label: '电梯租赁协议' },
-  { key: 'downloadLease', label: '下载租赁合同', divided: true },
-  { key: 'downloadProperty', label: '下载物业合同', bound: true },
-  { key: 'remove', label: '删除', divided: true, disabled: ['1', '2', '3'] }
+  { key: 'attachments', label: '附件', title: '上传合同相关附件', disabled: ['1'] },
+  { key: 'viewLease', group: '租赁合同', label: '查看', title: '查看租赁合同' },
+  { key: 'editLease', group: '租赁合同', label: '修改', title: '修改租赁合同', disabled: ['1', '2'] },
+  { key: 'downloadLease', group: '租赁合同', label: '下载' },
+  { key: 'bindProperty', group: '物业合同', label: '绑定', title: '绑定物业合同', bound: false },
+  { key: 'viewProperty', group: '物业合同', label: '查看', title: '查看物业合同', bound: true },
+  { key: 'editProperty', group: '物业合同', label: '修改', title: '修改物业合同', bound: true, disabled: ['1', '2'] },
+  { key: 'downloadProperty', group: '物业合同', label: '下载', bound: true },
+  { key: 'elevator', group: '电梯协议', label: '打开协议', title: '电梯租赁协议' },
+  { key: 'submit', group: '合同审批', label: '提交', title: '合同审批', disabled: ['1', '5'] },
+  { key: 'progress', group: '合同审批', label: '查看流程', disabled: ['0', '5'] },
+  { key: 'remove', group: '其他操作', label: '删除合同', disabled: ['1', '2', '3'] }
 ]
 
-export function availableActions(row) {
-  return actions.filter((action) => !['create', 'submit'].includes(action.key) && (action.bound === undefined || action.bound === row.bound))
+export function primaryAction(row) {
+  if (!row.bound && row.status === '5') return { key: 'bindProperty', label: '绑定物业' }
+  if (['1', '2'].includes(row.status)) return { key: 'progress', label: '查看流程' }
+  return { key: 'submit', label: row.status === '3' ? '重新提交' : '提交审批' }
+}
+
+export function actionGroups(row) {
+  const groups = new Map()
+  const primary = primaryAction(row).key
+  for (const action of actions) {
+    if (!action.group || action.key === primary || (action.bound !== undefined && action.bound !== row.bound)) continue
+    if (action.group === '合同审批' && actionDisabled(action, row)) continue
+    if (!groups.has(action.group)) groups.set(action.group, [])
+    groups.get(action.group).push(action)
+  }
+  return Array.from(groups, ([label, items]) => ({ label, items }))
 }
 
 export function actionDisabled(action, row) {

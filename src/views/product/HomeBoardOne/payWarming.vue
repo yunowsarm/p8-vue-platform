@@ -116,7 +116,7 @@ export default {
       return key === 'contractsDue' ? item.endDate : item.date
     },
     goToWarning(key) {
-      const path = key === 'contractsDue' ? '/zulinhetongguanli/LeaseContract' : '/yingshouzujinguanli/RentReceivableManagement'
+      const path = key === 'contractsDue' ? '/zulinhetongguanli' : '/yingshouzujinguanli/RentReceivableManagement'
       this.$router.push({ path })
     },
     formatDate(value) {
