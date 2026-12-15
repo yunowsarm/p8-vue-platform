@@ -8,7 +8,7 @@ export const FIELD_DEFINITIONS = {
   building: { label: '所属楼栋' },
   region: { label: '所属区域' },
   floor: { label: '所属楼层' },
-  roomCode: { label: '房间号' },
+  roomId: { label: '房间号' },
   rentalArea: { label: '租赁面积', unit: '平方米', type: 'number' },
   startDate: { label: '租赁开始时间', type: 'date' },
   endDate: { label: '租赁结束时间', type: 'date' },

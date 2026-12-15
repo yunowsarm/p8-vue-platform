@@ -43,10 +43,14 @@ export const actions = [
   { key: 'viewProperty', group: '物业合同', label: '查看', title: '查看物业合同', bound: true },
   { key: 'editProperty', group: '物业合同', label: '修改', title: '修改物业合同', bound: true, disabled: ['1', '2'] },
   { key: 'downloadProperty', group: '物业合同', label: '下载', bound: true },
-  { key: 'elevator', group: '电梯协议', label: '打开协议', title: '电梯租赁协议' },
+  { key: 'bindElevator', group: '电梯协议', label: '绑定', title: '绑定电梯租赁协议', elevatorBound: false },
+  { key: 'viewElevator', group: '电梯协议', label: '查看', title: '查看电梯租赁协议', elevatorBound: true },
+  { key: 'editElevator', group: '电梯协议', label: '修改', title: '修改电梯租赁协议', elevatorBound: true },
+  { key: 'downloadElevator', group: '电梯协议', label: '下载', elevatorBound: true },
+  { key: 'submitElevator', group: '电梯审批', label: '提交审批', title: '提交电梯协议审批', elevatorBound: true },
+  { key: 'progressElevator', group: '电梯审批', label: '查看流程', title: '电梯审批流程', elevatorBound: true },
   { key: 'submit', group: '合同审批', label: '提交', title: '合同审批', disabled: ['1', '5'] },
-  { key: 'progress', group: '合同审批', label: '查看流程', disabled: ['0', '5'] },
-  { key: 'remove', group: '其他操作', label: '删除合同', disabled: ['1', '2', '3'] }
+  { key: 'progress', group: '合同审批', label: '查看流程', disabled: ['0', '5'] }
 ]
 
 export function primaryAction(row) {
@@ -55,11 +59,16 @@ export function primaryAction(row) {
   return { key: 'submit', label: row.status === '3' ? '重新提交' : '提交审批' }
 }
 
+function matchesBinding(action, row) {
+  if (action.elevatorBound !== undefined) return action.elevatorBound === Boolean(row.elevatorId)
+  return action.bound === undefined || action.bound === row.bound
+}
+
 export function actionGroups(row) {
   const groups = new Map()
   const primary = primaryAction(row).key
   for (const action of actions) {
-    if (!action.group || action.key === primary || (action.bound !== undefined && action.bound !== row.bound)) continue
+    if (!action.group || action.key === primary || !matchesBinding(action, row)) continue
     if (action.group === '合同审批' && actionDisabled(action, row)) continue
     if (!groups.has(action.group)) groups.set(action.group, [])
     groups.get(action.group).push(action)
@@ -69,5 +78,5 @@ export function actionGroups(row) {
 
 export function actionDisabled(action, row) {
   if (action.key === 'create') return false
-  return !row?.id || !!action.disabled?.includes(row.status) || (action.bound !== undefined && action.bound !== row.bound)
+  return !row?.id || !!action.disabled?.includes(row.status) || !matchesBinding(action, row)
 }

@@ -6,14 +6,7 @@
       <div v-if="open" class="action-groups" @keydown.esc="open = false">
         <div v-for="group in groups" :key="group.label" class="action-group" role="group" :aria-label="group.label">
           <span>{{ group.label }}</span>
-          <el-button
-            v-for="item in group.items"
-            :key="item.key"
-            type="text"
-            :class="{ danger: item.key === 'remove' }"
-            :disabled="disabled(item.key, row)"
-            :aria-label="group.label + item.label"
-            @click="run(item.key)">
+          <el-button v-for="item in group.items" :key="item.key" type="text" :disabled="disabled(item.key, row)" :aria-label="group.label + item.label" @click="run(item.key)">
             {{ item.label }}
           </el-button>
         </div>
@@ -87,9 +80,6 @@ export default {
   .el-button {
     margin: 0;
     padding: 8px 6px;
-  }
-  .danger:not(.is-disabled) {
-    color: #c0392b;
   }
 }
 </style>

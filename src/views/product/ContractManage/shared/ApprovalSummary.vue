@@ -66,7 +66,7 @@ export default {
         ['租赁类型', a.leaseType],
         ['渠道来源', a.channels],
         ['各部门审批时效', a.depApprovalTimeliness === '其他' && a.content1 ? '其他（' + a.content1 + '）' : a.depApprovalTimeliness],
-        ['租赁地点', [...location, l.roomCode].map(displayName).filter(Boolean).join(' ')],
+        ['租赁地点', [...location, this.lease?.labels?.room].map(displayName).filter(Boolean).join(' ')],
         ['租赁面积', unit(l.rentalArea, '㎡')],
         ['租赁时间', [l.startDate, l.endDate].filter(Boolean).join(' 至 ')],
         ['租期', unit(l.totalMonth, '个月')],

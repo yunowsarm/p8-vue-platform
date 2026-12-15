@@ -28,7 +28,7 @@
       </el-popover>
     </div>
 
-    <div class="table-area">
+    <div class="table-area" :style="{ '--row-count': Math.min(size, total || 1) }">
       <el-table v-loading="loading" :data="rows" height="100%" border highlight-current-row row-key="id">
         <template slot="empty">
           <span v-if="error">
@@ -66,7 +66,7 @@
       @current-change="changePage"
       @size-change="changeSize" />
 
-    <el-drawer v-if="editor" :visible="true" append-to-body :title="title" size="96%" :wrapper-closable="false" custom-class="lease-list-editor" @close="closePanel">
+    <el-drawer v-if="editor" :visible="true" append-to-body :title="title" size="100%" :wrapper-closable="false" custom-class="lease-list-editor" @close="closePanel">
       <component :is="editor" :row="selected" @save-success="load" @close="saved" />
     </el-drawer>
     <el-dialog
@@ -74,13 +74,17 @@
       :visible="true"
       append-to-body
       class="dragDialog"
-      :custom-class="panel === 'progress' ? 'lease-list-progress' : 'lease-list-dialog'"
-      :fullscreen="panel === 'progress'"
-      :width="panel === 'attachments' ? 'min(740px, 94vw)' : 'min(960px, 94vw)'"
+      :custom-class="isProgress ? 'lease-list-progress' : 'lease-list-dialog'"
+      :fullscreen="isProgress"
+      :width="panel === 'submit' ? 'min(960px, 94vw)' : 'min(740px, 94vw)'"
       :title="title"
       :close-on-click-modal="false"
       @close="closePanel">
-      <process-dialog-view v-if="panel === 'progress'" :business-id="selectedId" process-definition-key="leaseContractCountersign" @close="closePanel" />
+      <process-dialog-view
+        v-if="isProgress"
+        :business-id="selectedId"
+        :process-definition-key="panel === 'progressElevator' ? 'elevatorContractApproval' : 'leaseContractCountersign'"
+        @close="closePanel" />
       <component :is="dialog" v-else :row="selected" @success="load" @close="closePanel" />
     </el-dialog>
   </section>
@@ -89,23 +93,28 @@
 <script>
 import { saveAs } from 'file-saver'
 import { loadContractEnterprises } from './shared/contractEnterprise'
-import { loadContractLocationTree } from './shared/contractLocation'
+import { recordField } from './shared/contractTemplate'
+import { loadContractLocationTree, loadOfficeRooms } from './shared/contractLocation'
 import { contractListApi, contractListRow } from './shared/contractListApi'
 import ContractActions from './shared/ContractActions.vue'
 import { columns, statuses, actions, tableColumns, actionDisabled } from './shared/contractListConfig'
 
 const leaseEditor = () => import('./leaseContract/index.vue')
 const propertyEditor = () => import('./propertyContract/index.vue')
+const elevatorEditor = () => import('./elevatorContract/index.vue')
 const editors = {
   create: leaseEditor,
   editLease: leaseEditor,
   viewLease: () => import('./leaseContract/view.vue'),
-  elevator: () => import('./elevatorContract/index.vue'),
+  bindElevator: elevatorEditor,
+  editElevator: elevatorEditor,
+  viewElevator: () => import('./elevatorContract/view.vue'),
   bindProperty: propertyEditor,
   editProperty: propertyEditor,
   viewProperty: () => import('./propertyContract/view.vue')
 }
 const dialogs = {
+  submitElevator: () => import('@/views/components/processDialog/elevatorContractApproval.vue'),
   submit: () => import('@/views/components/processDialog/leaseContractCountersign.vue'),
   attachments: () => import('./uploadAttachments.vue')
 }
@@ -145,8 +154,11 @@ export default {
     editor() {
       return editors[this.panel]
     },
+    isProgress() {
+      return this.panel === 'progress' || this.panel === 'progressElevator'
+    },
     dialog() {
-      return this.panel === 'progress' || dialogs[this.panel]
+      return this.isProgress || dialogs[this.panel]
     }
   },
   watch: {
@@ -189,6 +201,7 @@ export default {
     refresh() {
       this._companies = null
       this._locations = null
+      this._rooms = null
       this.load()
     },
     lookup(key, loader) {
@@ -215,7 +228,7 @@ export default {
           this.current = last
           return this.load()
         }
-        const [companies, locations] = records.length
+        const [companies, locations, rooms] = records.length
           ? await Promise.all([
               this.lookup('_companies', loadContractEnterprises),
               this.lookup('_locations', async (api) => {
@@ -225,13 +238,14 @@ export default {
                     names.set(node.ID, node.NAME)
                     if (node.children) collect(node.children)
                   })
-                collect(await loadContractLocationTree(api))
+                collect(await loadContractLocationTree(api, { useFloorLocation: true }))
                 return names
-              })
+              }),
+              records.some((record) => recordField(record, 'roomId')) ? this.lookup('_rooms', async (api) => new Map((await loadOfficeRooms(api)).map(({ id, name }) => [id, name]))) : null
             ])
           : []
         if (request !== this.requestId) return
-        this.rows = records.map((record) => contractListRow(record, companies, locations))
+        this.rows = records.map((record) => contractListRow(record, companies, locations, rooms))
       } catch (error) {
         if (request !== this.requestId) return
         this.rows = []
@@ -243,31 +257,24 @@ export default {
     },
     disabled(key, row) {
       const action = actions.find((item) => item.key === key)
-      return this.busy || !action || actionDisabled(action, row) || (key === 'remove' && !contractListApi.remove)
+      return this.busy || !action || actionDisabled(action, row)
     },
     async run(key, row) {
       if (this.disabled(key, row)) return
-      if (key === 'remove' || key === 'downloadLease' || key === 'downloadProperty') {
+      if (['downloadLease', 'downloadProperty', 'downloadElevator'].includes(key)) {
         this.busy = true
         try {
-          if (key === 'remove') {
-            await this.$confirm('确定删除租赁合同“' + row.code + '”吗？', '删除合同', { type: 'warning' })
-            await contractListApi.remove(this.$api, { id: row.id })
-            await this.load()
-            this.$message.success('删除成功')
-          } else {
-            const { blob, filename } = await contractListApi.download(this.$api, row, key === 'downloadProperty')
-            saveAs(blob, filename)
-          }
+          const { blob, filename } = await contractListApi.download(this.$api, row, key)
+          saveAs(blob, filename)
         } catch (error) {
-          if (error !== 'cancel' && error !== 'close') this.$message.error(error?.head?.message || error.message || '操作失败')
+          this.$message.error(error?.head?.message || error?.message || '合同下载失败')
         } finally {
           this.busy = false
         }
         return
       }
       this.selected = row ? [{ ...row.record, ID: row.id, ENTERPRISE_FULLNAME: row.enterpriseFullname }] : []
-      this.selectedId = row?.id || ''
+      this.selectedId = key === 'progressElevator' ? row.elevatorId : row?.id || ''
       this.panel = key
     },
     saved() {
@@ -293,7 +300,7 @@ export default {
 
 <style scoped lang="scss">
 .lease-list {
-  height: 100%;
+  height: calc(100% - 12px);
   min-height: 320px;
   display: flex;
   flex-direction: column;
@@ -322,8 +329,15 @@ export default {
     }
   }
   .table-area {
-    flex: 1;
+    --row-height: 68px;
+    --header-height: 40px;
+    flex: 0 1 100%;
     min-height: 0;
+    max-height: calc(var(--header-height) + var(--row-count) * var(--row-height) + 2px);
+  }
+  .table-area ::v-deep .el-table th {
+    height: var(--header-height);
+    padding: 0;
   }
   .contract-detail {
     display: block;
@@ -332,8 +346,11 @@ export default {
     line-height: 18px;
     font-variant-numeric: tabular-nums;
   }
+  .table-area ::v-deep .el-table__body tr {
+    height: var(--row-height);
+  }
   .table-area ::v-deep .el-table td {
-    padding: 7px 0;
+    padding: 0;
   }
   .contract-code {
     padding: 0;
@@ -344,9 +361,18 @@ export default {
     text-overflow: ellipsis;
   }
   .el-pagination {
-    padding-top: 12px;
+    display: flex;
+    flex: 1 0 48px;
+    max-height: 76px;
+    align-items: center;
+    justify-content: safe flex-end;
+    padding: 0 12px;
+    box-sizing: border-box;
     text-align: right;
     overflow-x: auto;
+    ::v-deep > * {
+      flex-shrink: 0;
+    }
   }
 }
 .lease-columns {
@@ -370,6 +396,36 @@ export default {
   height: auto;
   max-height: 80vh;
   overflow-y: auto;
+}
+.el-dialog__wrapper.dragDialog .lease-list-dialog.el-dialog {
+  .el-dialog__header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    height: 48px;
+    padding: 0 52px 0 20px;
+  }
+  .el-dialog__headerbtn {
+    position: absolute;
+    top: 50% !important;
+    right: 12px;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+  }
+  .el-dialog__body {
+    padding: 0 !important;
+    max-height: calc(100vh - 96px);
+  }
+  .lease-countersign {
+    padding: 10px 16px 12px;
+  }
+  .contract-attachments {
+    padding-top: 12px;
+  }
 }
 .lease-list-progress.el-dialog {
   .el-dialog__header {

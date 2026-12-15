@@ -1,15 +1,36 @@
+export function officeBuildingNumber({ NAME, CODE }) {
+  for (const label of [NAME, CODE]) {
+    const number = String(label ?? '')
+      .trim()
+      .match(/(?:^|[^0-9])([0-9]+)\s*(?:号|栋|#|楼|$)/)?.[1]
+    if (number) return number
+  }
+  return ''
+}
+
 export function getOfficeRegions(buildings, buildingNumber = '16') {
   const number = String(buildingNumber).trim()
-  const officeBuilding = buildings.find(({ CODE, NAME }) =>
-    [CODE, NAME].some((label) => {
-      if (!label || !number) return false
-      return String(label) === number || String(label).match(/(?:^|[^0-9])([0-9]+)\s*(?:号|栋|#|$)/)?.[1] === number
-    })
-  )
+  const officeBuilding = number && buildings.find((building) => officeBuildingNumber(building) === number)
   return officeBuilding ? officeBuilding.children || [] : []
 }
 
-export async function loadContractLocationTree(api) {
+async function loadLocationRecords(request, params = {}) {
+  const records = []
+  for (let pageNo = 1; ; pageNo++) {
+    const page = await request({ ...params, pageNo, pageSize: 200 })
+    if (Array.isArray(page)) return page
+    if (!Array.isArray(page?.records) || Number(page.current) !== pageNo) throw new Error('位置列表分页数据异常')
+    records.push(...page.records)
+    if (!page.records.length || pageNo >= Number(page.pages ?? 1)) return records
+  }
+}
+
+export async function loadOfficeBuildingList(api) {
+  const rows = await loadLocationRecords(api['yqRequestApi.getBuildingListApi'], { TYPE: '办公楼' })
+  return rows.filter((row) => (row.type ?? row.TYPE ?? '办公楼') === '办公楼').map((row) => ({ NAME: row.name ?? row.NAME, CODE: row.code ?? row.CODE }))
+}
+
+export async function loadContractLocationTree(api, { useFloorLocation = false } = {}) {
   const result = await api['baseData.BuildingData']({
     id: '3191c90fd08541d10307f6fbe8ba475f',
     param: {},
@@ -31,18 +52,29 @@ export async function loadContractLocationTree(api) {
       roots.push(node)
     }
   })
+  if (useFloorLocation) {
+    const floors = roots.flatMap((building) => (building.children || []).flatMap((region) => region.children || []))
+    if (floors.some((floor) => floor.LOCATION == null || floor.LOCATION === '')) {
+      const records = await loadLocationRecords(api['yqRequestApi.getFloorListApi'])
+      for (const row of records) {
+        const floor = nodes.get(String(row.id ?? row.ID))
+        if (floor && !floor.LOCATION) floor.LOCATION = row.location ?? row.LOCATION
+      }
+    }
+    for (const floor of floors) {
+      floor.NAME = String(floor.LOCATION ?? '').trim() || floor.NAME
+    }
+  }
   return roots
 }
 
 export async function loadOfficeRooms(api) {
-  const rooms = []
-  for (let pageNo = 1; ; pageNo++) {
-    const page = await api['yqRequestApi.getRoomListApi']({ pageNo, pageSize: 200 })
-    if (!Array.isArray(page?.records) || Number(page.current) !== pageNo) throw new Error('房间列表分页数据异常')
-    for (const record of page.records) {
-      const name = String(record.name ?? '').trim()
-      if (name) rooms.push({ name, floorId: String(record.floorId ?? '') })
-    }
-    if (!page.records.length || pageNo >= Number(page.pages)) return rooms
-  }
+  const records = await loadLocationRecords(api['yqRequestApi.getRoomListApi'])
+  return records
+    .map((record) => ({
+      id: String(record.id ?? record.roomId ?? record.ID ?? '').trim(),
+      name: String(record.name ?? '').trim(),
+      floorId: String(record.floorId ?? '')
+    }))
+    .filter(({ id, name }) => id && name)
 }
