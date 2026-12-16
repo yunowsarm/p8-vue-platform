@@ -20,9 +20,9 @@ export default {
     agreementRows() {
       if (!this.record) return []
       if (contractFormFromRecord(this.record).templateKind === 'elevator_lease') return this.row
-      // 文档暂未约定主合同的关联电梯 ID，列表可直接传电梯协议记录。
-      const id = recordField(this.record, 'elevatorContractId')
-      if (id) return [{ id }]
+      const elevator = this.record.elevatorContract
+      const id = elevator?.id || recordField(this.record, 'elevatorContractId')
+      if (id) return [{ id, elevatorApproveStatus: elevator?.elevatorApproveStatus }]
       return this.readOnly ? this.row : []
     }
   }

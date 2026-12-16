@@ -67,7 +67,7 @@
       @size-change="changeSize" />
 
     <el-drawer v-if="editor" :visible="true" append-to-body :title="title" size="100%" :wrapper-closable="false" custom-class="lease-list-editor" @close="closePanel">
-      <component :is="editor" :row="selected" @save-success="load" @close="saved" />
+      <component :is="editor" v-bind="editorProps" @save-success="load" @close="saved" />
     </el-drawer>
     <el-dialog
       v-if="dialog"
@@ -83,7 +83,7 @@
       <process-dialog-view
         v-if="isProgress"
         :business-id="selectedId"
-        process-definition-key="leaseContractCountersign"
+        :process-definition-key="panel === 'progressElevator' ? 'elevatorContractApproval' : 'leaseContractCountersign'"
         @close="closePanel" />
       <component :is="dialog" v-else :row="selected" @success="load" @close="closePanel" />
     </el-dialog>
@@ -104,6 +104,8 @@ const propertyEditor = () => import('./propertyContract/index.vue')
 const elevatorEditor = () => import('./elevatorContract/index.vue')
 const editors = {
   create: leaseEditor,
+  renew: leaseEditor,
+  expand: leaseEditor,
   editLease: leaseEditor,
   viewLease: () => import('./leaseContract/view.vue'),
   bindElevator: elevatorEditor,
@@ -114,6 +116,8 @@ const editors = {
   viewProperty: () => import('./propertyContract/view.vue')
 }
 const dialogs = {
+  terminate: () => import('@/views/components/processDialog/leaseTerminationApproval.vue'),
+  submitElevator: () => import('@/views/components/processDialog/elevatorContractApproval.vue'),
   submit: () => import('@/views/components/processDialog/leaseContractCountersign.vue'),
   attachments: () => import('./uploadAttachments.vue')
 }
@@ -153,8 +157,14 @@ export default {
     editor() {
       return editors[this.panel]
     },
+    isLeaseCopy() {
+      return this.panel === 'renew' || this.panel === 'expand'
+    },
+    editorProps() {
+      return this.isLeaseCopy ? { copySource: this.selected[0] } : { row: this.selected }
+    },
     isProgress() {
-      return this.panel === 'progress'
+      return this.panel === 'progress' || this.panel === 'progressElevator'
     },
     dialog() {
       return this.isProgress || dialogs[this.panel]
@@ -273,11 +283,11 @@ export default {
         return
       }
       this.selected = row ? [{ ...row.record, ID: row.id, ENTERPRISE_FULLNAME: row.enterpriseFullname }] : []
-      this.selectedId = row?.id || ''
+      this.selectedId = key === 'progressElevator' ? row.elevatorId : row?.id || ''
       this.panel = key
     },
     saved() {
-      const created = this.panel === 'create'
+      const created = this.panel === 'create' || this.isLeaseCopy
       this.closePanel()
       if (created) this.current = 1
       this.load()

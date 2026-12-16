@@ -5,6 +5,7 @@ import { downloadContract } from './contractDownload'
 export function contractListRow(record, companies, locations, rooms) {
   const get = (key) => recordField(record, key)
   const link = propertyContractLink(record)
+  const elevator = get('elevatorContract')
   const company = companies?.get(String(get('relativePerson')))
   const location = ['building', 'region', 'floor'].map((key) => locations?.get(String(get(key)))).filter(Boolean)
   const room = rooms?.get(String(get('roomId')))
@@ -25,7 +26,8 @@ export function contractListRow(record, companies, locations, rooms) {
     endDate: dateText(get('endDateFormat') || get('endDate')),
     location: get('gridName') || get('leaseLocation') || location.join(' '),
     status: String(get('approveStatus') ?? '0'),
-    elevatorId: String(get('elevatorContractId') ?? '').trim(),
+    elevatorId: String(elevator?.id || get('elevatorContractId') || '').trim(),
+    elevatorStatus: String(elevator?.elevatorApproveStatus ?? '').trim(),
     propertyId: link.id,
     bound: Boolean(link.id || link.exists)
   }

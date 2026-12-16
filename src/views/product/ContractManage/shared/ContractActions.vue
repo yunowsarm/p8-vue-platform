@@ -2,7 +2,7 @@
   <div class="contract-actions">
     <el-button type="text" :disabled="disabled(primary.key, row)" @click="run(primary.key)">{{ primary.label }}</el-button>
     <el-button type="text" :disabled="disabled('attachments', row)" @click="run('attachments')">附件</el-button>
-    <el-popover v-model="open" trigger="click" placement="bottom-end" :width="302" :visible-arrow="false" popper-class="lease-action-panel">
+    <el-popover v-model="open" trigger="click" placement="bottom-end" :width="row.elevatorId ? 396 : 302" :visible-arrow="false" popper-class="lease-action-panel">
       <div v-if="open" class="action-groups" @keydown.esc="open = false">
         <div v-for="group in groups" :key="group.label" class="action-group" role="group" :aria-label="group.label">
           <span>{{ group.label }}</span>

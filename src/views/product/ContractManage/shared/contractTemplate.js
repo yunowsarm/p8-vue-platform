@@ -77,9 +77,15 @@ export const FIELD_DEFINITIONS = {
   elevatorFirstMonths: { label: '首期月数', unit: '月', type: 'integer' },
   elevatorLessorSigner: { label: '甲方签字人' },
   elevatorLesseeSigner: { label: '乙方签字人' },
-  elevatorLeaseArea: { label: '电梯租赁区域', derived: true },
-  elevatorAnnualRent: { label: '电梯年租金', unit: '元', type: 'number', derived: true },
-  elevatorAnnualRentCHN: { label: '电梯年租金大写', derived: true }
+  elevatorLeaseArea: { label: '电梯租赁区域' },
+  elevatorAnnualRent: { label: '电梯年租金', required: true, unit: '元', type: 'number' },
+  DepositCHN: { label: '租赁保证金大写' },
+  rentCHN: { label: '每月租金大写' },
+  VatCHN: { label: '增值税租金大写' },
+  propertyCHN: { label: '月物业费大写' },
+  sewageCHN: { label: '月排污费大写' },
+  elevatorCHN: { label: '月电梯费大写' },
+  elevatorAnnualRentCHN: { label: '电梯年租金大写' }
 }
 
 export const AMOUNT_SOURCE = {

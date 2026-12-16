@@ -4,11 +4,6 @@
       <el-button type="text" @click="fetchTaskDefinition">重新加载</el-button>
     </el-alert>
     <template v-else-if="isReady">
-      <div class="agreement-info">
-        <strong>电梯协议编号 {{ agreement.code }}</strong>
-        <span>租赁主合同编号 {{ agreement.values.mainContractCode }}</span>
-        <span v-if="enterpriseFullname">{{ enterpriseFullname }}</span>
-      </div>
       <el-form ref="approvers" :model="selectUserBeforehandFormData" label-width="140px" size="small" @submit.native.prevent>
         <el-form-item v-for="field in selectUserBeforehandDataSource" :key="field.fieldName" :label="field.labelText" :prop="field.fieldName" :rules="field.rules">
           <el-select v-model="selectUserBeforehandFormData[field.fieldName]" filterable clearable :multiple="field.fieldConfig.multiple" :placeholder="field.placeholder">
@@ -44,7 +39,7 @@ export default {
       return this.row[0] || {}
     },
     elevatorId() {
-      const id = recordField(this.record, 'elevatorContractId')
+      const id = this.record.elevatorContract?.id || recordField(this.record, 'elevatorContractId')
       return String(id || (recordField(this.record, 'templateKind') === 'elevator_lease' && contractRecordId(this.record)) || this.businessIds[0] || '').trim()
     },
     enterpriseFullname() {
@@ -52,17 +47,22 @@ export default {
     }
   },
   methods: {
+    async loadSubmittableAgreement() {
+      const detail = await queryContractRecord(this.$api, this.elevatorId)
+      const agreement = contractFormFromRecord(detail)
+      if (agreement.templateKind !== 'elevator_lease' || !agreement.code) throw new Error('未找到有效的电梯协议')
+      const status = String(this.record.elevatorContract?.elevatorApproveStatus ?? recordField(detail, 'elevatorApproveStatus'))
+      if (status === '1') throw new Error('该电梯协议正在审批中，请勿重复提交')
+      if (status === '2') throw new Error('该电梯协议已通过审批，请勿重复提交')
+      return agreement
+    },
     async fetchTaskDefinition() {
       this.loading = true
       this.isReady = false
       this.loadError = ''
       try {
         if (!this.elevatorId) throw new Error('请先绑定电梯协议')
-        const detail = await queryContractRecord(this.$api, this.elevatorId)
-        const agreement = contractFormFromRecord(detail)
-        if (agreement.templateKind !== 'elevator_lease' || !agreement.code) throw new Error('未找到有效的电梯协议')
-        if (String(recordField(detail, 'approveStatus')) === '1') throw new Error('该电梯协议正在审批中，请勿重复提交')
-        this.agreement = agreement
+        this.agreement = await this.loadSubmittableAgreement()
         const tasks = await this.$api['PersonalProcessApproval.getTaskDefinition']({ processDefinitionKey: this.processDefinitionKey, businessIds: [] })
         if (String(tasks?.result) !== 'true') throw new Error(tasks?.resultMsg || '加载电梯审批流程失败')
         if (String(tasks.beforehand) === 'true') {
@@ -92,12 +92,13 @@ export default {
         const valid = await this.$refs.approvers.validate().catch(() => false)
         if (!valid) return
         const id = this.elevatorId
+        this.agreement = await this.loadSubmittableAgreement()
         const info = {
           elevatorContractId: id,
           mainContractCode: this.agreement.values.mainContractCode,
           enterpriseFullname: this.enterpriseFullname
         }
-        if (recordField(this.record, 'elevatorContractId')) info.leaseContractId = contractRecordId(this.record)
+        if (this.record.elevatorContract?.id || recordField(this.record, 'elevatorContractId')) info.leaseContractId = contractRecordId(this.record)
         const response = await this.$api['baseData.commitApprove']({
           processDefinitionKey: this.processDefinitionKey,
           businessId: [id],
@@ -122,16 +123,6 @@ export default {
 .elevator-submit {
   min-height: 120px;
   padding: 12px 20px 16px;
-  .agreement-info {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 20px;
-    padding: 12px;
-    margin-bottom: 16px;
-    background: #f3f7fb;
-    color: #475569;
-    overflow-wrap: anywhere;
-  }
   .el-select {
     width: 100%;
   }

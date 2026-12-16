@@ -20,7 +20,7 @@
               class="template-premises"
               :value="premisesType"
               size="small"
-              :disabled="isEditMode || saving || receptionDetailLoading || Boolean(boundPremisesType)"
+              :disabled="isEditMode || saving || receptionDetailLoading || Boolean(boundPremisesType) || Boolean(copySource)"
               aria-label="房产类型"
               @input="changePremisesType">
               <el-radio-button label="factory">厂房</el-radio-button>
@@ -72,7 +72,7 @@
                 <template v-for="(part, partIndex) in clause.parts">
                   <template v-if="part.field">
                     <span
-                      v-if="readOnly || amountSource[part.field] || isDerived(part.field)"
+                      v-if="readOnly || isDerived(part.field)"
                       :key="partIndex"
                       class="calculated-field"
                       :class="{ 'field-highlight': isHighlighted(part.field) }"
@@ -247,6 +247,7 @@ import {
   normalizeTemplateDefaults,
   propertyContractLink,
   queryContractRecord,
+  recordField,
   splitClause
 } from './contractTemplate'
 
@@ -368,6 +369,7 @@ export default {
       validator: (type) => ['lease', 'property', 'elevator'].includes(type)
     },
     parentLease: { type: Object, default: null },
+    copySource: { type: Object, default: null },
     readOnly: Boolean,
     compareWithTemplate: Boolean
   },
@@ -381,7 +383,6 @@ export default {
       activeName: 'second',
       highlightedFields: [],
       fieldDefinitions: FIELD_DEFINITIONS,
-      amountSource: AMOUNT_SOURCE,
       locationFields,
       contractAttribute: { code: '', company: '' },
       values: {},
@@ -390,6 +391,7 @@ export default {
       mainCodeLocked: false,
       downloading: false,
       savedLease: null,
+      sourceCode: '',
       elevatorOpen: false,
       savedElevator: null,
       requestId: 0,
@@ -445,7 +447,7 @@ export default {
       ].join(' ')
     },
     showReceptionPicker() {
-      return !this.readOnly && this.contractType === 'lease' && (!this.isEditMode || (!this.row.length && Boolean(this.receptionId)))
+      return !this.copySource && !this.readOnly && this.contractType === 'lease' && (!this.isEditMode || (!this.row.length && Boolean(this.receptionId)))
     },
     receptionFields() {
       return [...receptionLeaseFields, ...receptionPremisesFields[this.premisesType]]
@@ -465,14 +467,15 @@ export default {
         parts.forEach(({ field }) => {
           if (field === 'elevatorLeaseArea' && this.isElevator) fields.add('floor')
           if (field) fields.add(attributeKey(field))
+          if (AMOUNT_SOURCE[field]) fields.add(field)
         })
       })
-      if (this.contractType === 'lease' && this.receptionId) {
+      if (this.contractType === 'lease' && (this.receptionId || this.copySource)) {
         this.receptionFields.forEach((key) => {
           if (Object.prototype.hasOwnProperty.call(this.values, key)) fields.add(key)
         })
       }
-      if (this.isElevator) return [...new Set([...fields, ...elevatorFields])].filter((key) => key !== 'totalElevator')
+      if (this.isElevator) return [...new Set([...fields, ...elevatorFields])]
       fields.add('signDate')
       fields.add('rentalArea')
       if (this.premisesType === 'factory') locationFields.forEach((key) => fields.add(key))
@@ -488,6 +491,8 @@ export default {
         }
         leaseCalculationFields.forEach((key) => fields.add(key))
         feeFields.forEach((key) => fields.delete(key))
+        fields.delete('propertyCHN')
+        fields.delete('sewageCHN')
       } else {
         propertyValueFields.forEach((key) => fields.add(key))
         feeFields.forEach((key) => fields.add(key))
@@ -599,7 +604,7 @@ export default {
         this.loadError = '请选择一份合同查看'
         return
       }
-      if (this.isEditMode) return this.loadSavedContract()
+      if (this.isEditMode || this.copySource) return this.loadSavedContract()
       if (this.parentLease && !this.boundLease) return this.loadParentLease()
       return this.switchTemplate(this.templateKind)
     },
@@ -868,6 +873,20 @@ export default {
         if (this.isElevator) {
           await this._floorLoading
           if (requestId !== this.requestId) return
+          if (this.boundPremisesType === 'office' && !this.findLocationPath('floor', values.floor)) {
+            const roomId = values.roomId || recordField(this.parentLease || {}, 'roomId')
+            if (roomId) await this.loadRooms(true)
+            if (requestId !== this.requestId) return
+            const room = this.rooms?.find(({ id }) => id === String(roomId).trim())
+            const path = this.officeRoomPath(values.region, room)
+            if (path) {
+              locationFields.forEach((key, index) => {
+                values[key] = path[index].ID
+              })
+            } else {
+              this.$message.warning('未匹配到办公室房间所属楼层，请手动选择租赁位置')
+            }
+          }
           values.elevatorStops = this.stopForFloor(values.floor)
         }
         this.items = this.withOriginalClauses(this.ensureClauses(items))
@@ -907,11 +926,14 @@ export default {
     async loadSavedContract(loadedForm) {
       this.loading = true
       this.loadError = ''
-      const record = this.row[0] || this.parentLease
+      const record = this.savedLease || this.copySource || this.row[0] || this.parentLease
       const emitLeaseDetails = this.compareWithTemplate && this.contractType === 'lease'
       let details = null
       try {
         const form = loadedForm || (await this.getSavedContractForm(record))
+        if (this.isElevator && !this.readOnly && ['1', '2'].includes(String(recordField(record, 'elevatorApproveStatus') ?? form.source?.elevatorApproveStatus))) {
+          throw new Error('电梯协议审批中或已通过，不能修改，请使用查看功能')
+        }
         if (!form.code) throw new Error('合同编号不存在，无法加载编辑数据')
         if (form.templateKind && !matchesType(form.templateKind, this.contractType)) throw new Error('该合同与当前页面的类型不匹配')
         if (emitLeaseDetails) {
@@ -927,9 +949,14 @@ export default {
         const originalClauses = this.readOnly ? null : await this.loadOriginalClauses(kind)
         this.templateKind = kind
         this.items = this.readOnly ? items : this.withOriginalClauses(items, originalClauses)
-        this.contractAttribute = { code: form.code, company: form.company }
-        if (this.contractType === 'lease') this.receptionId = form.receptionId || ''
-        if (this.contractType === 'lease' && !this.readOnly) this.savedLease = { ...record, ...form.source }
+        // 续租和扩租只复用条款与属性，不继承原合同的编号、线索或子合同关联。
+        const copying = this.copySource && !this.isEditMode
+        if (copying) this.sourceCode = form.code.trim()
+        this.contractAttribute = { code: copying ? '' : form.code, company: form.company }
+        if (this.contractType === 'lease' && !copying) {
+          this.receptionId = form.receptionId || ''
+          if (!this.readOnly) this.savedLease = { ...record, ...form.source }
+        }
         if (!form.values.signDate && signParts.every((key) => form.values[key])) {
           const date = moment(signParts.map((key) => form.values[key]).join('-'), 'YYYY-M-D', true)
           if (date.isValid()) form.values.signDate = date.format('YYYY-MM-DD')
@@ -958,19 +985,23 @@ export default {
       }
     },
     isDerived(field) {
-      if (signParts.includes(field) || signers.includes(field)) return true
-      return this.isElevator && ['elevatorLeaseArea', 'elevatorAnnualRent', 'totalElevator'].includes(field)
+      return signParts.includes(field) || signers.includes(field)
     },
     fieldValue(field) {
       if (signParts.includes(field)) return this.values.signDate?.split('-')[signParts.indexOf(field)] || ''
-      if (this.isElevator && field === 'elevatorLeaseArea') return this.elevatorArea
+      if (this.isElevator && field === 'elevatorLeaseArea') return this.values[field] ?? this.elevatorArea
       if (this.isElevator && ['elevatorAnnualRent', 'totalElevator'].includes(field)) {
+        if (this.values[field] != null) return this.values[field]
+        if (field === 'elevatorAnnualRent' && this.fields.includes('totalElevator')) {
+          const monthly = this.fieldValue('totalElevator')
+          return String(monthly).trim() && Number.isFinite(Number(monthly)) ? (monthly * 12).toFixed(2) : ''
+        }
         const { elevatorPrice, rentalArea } = this.values
-        if ([elevatorPrice, rentalArea].some((value) => value == null || value === '' || !Number.isFinite(Number(value)))) return ''
+        if ([elevatorPrice, rentalArea].some((value) => !String(value ?? '').trim() || !Number.isFinite(Number(value)))) return ''
         return (elevatorPrice * rentalArea * (field === 'totalElevator' ? 1 : 12)).toFixed(2)
       }
       if (field === 'code' || field === 'company') return this.contractAttribute[field]
-      if (AMOUNT_SOURCE[field]) return amountInChinese(this.fieldValue(AMOUNT_SOURCE[field]))
+      if (AMOUNT_SOURCE[field]) return this.values[field] ?? amountInChinese(this.fieldValue(AMOUNT_SOURCE[field]))
       if (field === 'buildingNumber' && this.premisesType === 'office') return this.selectedOfficeBuilding?.value || ''
       if (field === 'region' && this.premisesType === 'office') return this.values.region ?? ''
       if (locationFields.includes(field)) return this.locationPath[locationFields.indexOf(field)] || this.values[field] || ''
@@ -1023,6 +1054,15 @@ export default {
     updateCalculatedFields(field, values = this.values, onlyField) {
       const { startDate, endDate, rStartDate, rEndDate, rentalArea, unitArea } = values
       const shouldUpdate = (target, sources) => (!onlyField || target === onlyField) && sources.includes(field)
+      const changed = new Set([field])
+      if (this.isElevator && ['elevatorPrice', 'rentalArea'].includes(field)) {
+        this.$delete(values, 'totalElevator')
+        changed.add('totalElevator')
+      }
+      if (this.isElevator && changed.has('totalElevator')) {
+        this.$delete(values, 'elevatorAnnualRent')
+        changed.add('elevatorAnnualRent')
+      }
       if (this.isElevator && shouldUpdate('elevatorFirstMonths', ['elevatorFirstStartDate', 'elevatorFirstEndDate'])) this.updateFirstMonths(values)
       if (shouldUpdate('totalMonth', ['startDate', 'endDate'])) this.updateMonths('totalMonth', startDate, endDate, values)
       if (shouldUpdate('riod', ['rStartDate', 'rEndDate'])) this.updateMonths('riod', rStartDate, rEndDate, values)
@@ -1031,9 +1071,15 @@ export default {
         if (!shouldUpdate(total, ['rentalArea', standard])) return
         if (values[standard] == null && field === 'rentalArea') return
         this.updateCalculation(total, rentalArea, values[standard], (area, rate) => (area * rate).toFixed(2), values)
+        changed.add(total)
       })
       if (shouldUpdate('includingVat', ['totalRent', 'rentalArea', 'rentPrice']) && (field === 'totalRent' || values.rentPrice != null)) {
         this.updateCalculation('includingVat', values.totalRent, 0.05, (rent, rate) => ((rent / 1.05) * rate).toFixed(2), values)
+        changed.add('includingVat')
+      }
+      // 仅在对应金额重新计算或被修改时恢复自动大写。
+      for (const [text, source] of Object.entries(AMOUNT_SOURCE)) {
+        if (changed.has(source)) this.$delete(values, text)
       }
       if (this.contractType === 'lease' && shouldUpdate('freeParking', ['rentalArea', 'unitArea'])) {
         this.updateCalculation('freeParking', rentalArea, unitArea, (area, space) => (area > 0 && space > 0 ? Math.max(1, Math.floor(area / space)) : 0), values)
@@ -1086,13 +1132,29 @@ export default {
         }
       }
     },
+    officeRoomPath(regionId, room) {
+      const direct = this.findLocationPath('floor', room?.floorId)
+      if (direct) return !regionId || direct[1].ID === regionId ? direct : null
+      const region = this.findLocationPath('region', regionId)
+      // 房号末两位为室号，例如 509 对应五层、1203 对应十二层。
+      const number = String(room?.name || '')
+        .trim()
+        .match(/^(\d{1,2})\d{2}室?$/)?.[1]
+      if (!region || !number) return null
+      const label = floorLabel({ NAME: number })
+      const matches = region[1].children?.filter((floor) => label && floorLabel(floor) === label) || []
+      return matches.length === 1 ? [...region, matches[0]] : null
+    },
     stopForFloor(id) {
       return floorLabel(this.findLocationPath('floor', id)?.[2])
     },
     updateLocation(path) {
       if (!this.canEdit) return
       const previousRegion = this.values.region
-      if (this.isElevator && this.values.floor !== path?.[2]) this.$set(this.values, 'elevatorStops', this.stopForFloor(path?.[2]))
+      if (this.isElevator && this.values.floor !== path?.[2]) {
+        this.$set(this.values, 'elevatorStops', this.stopForFloor(path?.[2]))
+        this.$delete(this.values, 'elevatorLeaseArea')
+      }
       const keys = this.premisesType === 'office' ? ['region'] : locationFields
       keys.forEach((key, index) => this.$set(this.values, key, (path && path[index]) || ''))
       if (this.premisesType === 'office' && previousRegion !== this.values.region && this.values.roomId && !this.roomOptions.some((room) => room.value === this.values.roomId)) {
@@ -1191,11 +1253,17 @@ export default {
         const code = String(this.contractAttribute.code).trim()
         const { company } = this.contractAttribute
         if (!code || code === '0' || code.length > 32) throw new Error('请输入有效的合同编号，最多 32 个字符')
+        if (code === this.sourceCode) throw new Error('请填写与原租赁合同不同的新合同编号')
         if (!this.isEditMode && !this.isElevator && !company) throw new Error('请选择乙方公司')
         if (this.contractType !== 'lease' && !String(this.values.mainContractCode || '').trim()) throw new Error('请输入租赁主合同编号')
         if (this.contractType !== 'lease' && code === String(this.values.mainContractCode).trim()) throw new Error('合同编号不能与租赁主合同编号相同')
         if (!this.items.length || this.items.some(({ content }) => !content.trim())) throw new Error('请填写条款内容后再保存')
         const values = { ...this.values }
+        for (const { key } of this.formFields) {
+          if (AMOUNT_SOURCE[key] || (this.isElevator && ['elevatorLeaseArea', 'elevatorAnnualRent', 'totalElevator'].includes(key))) {
+            values[key] = this.fieldValue(key)
+          }
+        }
         if (this.premisesType === 'office' && values.buildingNumber) {
           if (!this.selectedOfficeBuilding) throw new Error('请重新选择办公楼楼号')
           values.buildingNumber = this.selectedOfficeBuilding.value

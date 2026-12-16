@@ -36,7 +36,7 @@
 import ApprovalAttachments from './shared/ApprovalAttachments.vue'
 import ApprovalSummary from './shared/ApprovalSummary.vue'
 import ContractEditor from './shared/ContractEditor.vue'
-import { contractFormFromRecord, contractRecordId, propertyContractLink, recordField } from './shared/contractTemplate'
+import { contractFormFromRecord, contractRecordId, propertyContractLink } from './shared/contractTemplate'
 
 function leaseRecordKey(record) {
   return 'lease-' + (contractRecordId(record) || contractFormFromRecord(record).code)
@@ -67,8 +67,7 @@ export default {
       const params = this.beforehandParams || {}
       const snapshot = params.elevatorContractId ?? this.selectedApproval?.beforehandParams?.elevatorContractId ?? this.elevatorContractId
       if (snapshot != null) return String(snapshot).trim()
-      if (params.leaseContractId || this.leaseContractId || this.businessKey || this.selectedApproval?.businessKey) return ''
-      return String(recordField(this.contractRows[0] || {}, 'elevatorContractId') ?? '').trim()
+      return ''
     },
     contractRows() {
       if (this.row.length) return this.row
