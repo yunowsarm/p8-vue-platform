@@ -26,8 +26,11 @@ async function loadLocationRecords(request, params = {}) {
 }
 
 export async function loadOfficeBuildingList(api) {
-  const rows = await loadLocationRecords(api['yqRequestApi.getBuildingListApi'], { TYPE: '办公楼' })
-  return rows.filter((row) => (row.type ?? row.TYPE ?? '办公楼') === '办公楼').map((row) => ({ NAME: row.name ?? row.NAME, CODE: row.code ?? row.CODE }))
+  const rows = await loadLocationRecords(api['yqRequestApi.getBuildingListApi'], { type: '办公楼' })
+  return rows
+    .filter((row) => (row.type ?? row.TYPE ?? '办公楼') === '办公楼')
+    .map((row) => ({ ID: String(row.id ?? row.ID ?? '').trim(), NAME: row.name ?? row.NAME, CODE: row.code ?? row.CODE }))
+    .filter((row) => row.ID)
 }
 
 export async function loadContractLocationTree(api, { useFloorLocation = false } = {}) {

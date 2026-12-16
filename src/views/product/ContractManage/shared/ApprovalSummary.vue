@@ -31,6 +31,7 @@ export default {
   props: {
     lease: { type: Object, default: null },
     property: { type: Object, default: null },
+    hasElevator: Boolean,
     row: { type: Object, required: true }
   },
   data() {
@@ -54,7 +55,7 @@ export default {
       const annual = p.totalElevator != null && p.totalElevator !== '' ? (p.totalElevator * 12).toFixed(2) : null
       return [
         ['报批部门', '招商中心'],
-        ['合同类型', '租赁合同+物业合同'],
+        ['合同类型', this.hasElevator ? '租赁合同+物业合同+电梯协议' : '租赁合同+物业合同'],
         ['经办人', displayName(this.creator) || this.creatorName],
         ['合同相对人名称', this.lease?.labels?.company || displayName(get('enterpriseFullname')) || displayName(this.lease?.company)],
         ['涉及金额', unit(a.money)],

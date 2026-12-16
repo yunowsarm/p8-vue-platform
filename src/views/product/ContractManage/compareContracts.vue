@@ -1,8 +1,8 @@
 <template>
-  <div class="contract-comparison" aria-label="租赁和物业合同对比" role="region">
+  <div class="contract-comparison" aria-label="合同审批及模板对比" role="region">
     <template v-if="contractRows.length === 1 && contractRows[0]">
       <div class="approval">
-        <approval-summary :lease="selectedLeaseResult && selectedLeaseResult.details" :property="selectedProperty" :row="contractRows[0]" />
+        <approval-summary :lease="selectedLeaseResult && selectedLeaseResult.details" :property="selectedProperty" :row="contractRows[0]" :has-elevator="Boolean(elevatorId)" />
         <approval-attachments :key="leaseKey" :lease="selectedLeaseResult && selectedLeaseResult.details" :property="selectedProperty" :row="contractRows[0]" />
       </div>
       <contract-editor :key="leaseKey" class="comparison-pane" contract-type="lease" :row="contractRows" read-only compare-with-template @lease-details="updateLeaseDetails" />
@@ -19,6 +19,14 @@
         <h2>物业合同</h2>
         <p aria-live="polite">{{ propertyMessage }}</p>
       </section>
+      <contract-editor
+        v-if="elevatorId"
+        :key="leaseKey + '-elevator-' + elevatorId"
+        class="comparison-pane elevator-pane"
+        contract-type="elevator"
+        :row="[{ id: elevatorId }]"
+        read-only
+        compare-with-template />
     </template>
     <p v-else class="missing-selection">请选择一份租赁合同查看</p>
   </div>
@@ -28,7 +36,7 @@
 import ApprovalAttachments from './shared/ApprovalAttachments.vue'
 import ApprovalSummary from './shared/ApprovalSummary.vue'
 import ContractEditor from './shared/ContractEditor.vue'
-import { contractFormFromRecord, contractRecordId, propertyContractLink } from './shared/contractTemplate'
+import { contractFormFromRecord, contractRecordId, propertyContractLink, recordField } from './shared/contractTemplate'
 
 function leaseRecordKey(record) {
   return 'lease-' + (contractRecordId(record) || contractFormFromRecord(record).code)
@@ -44,6 +52,7 @@ export default {
     },
     leaseContractId: { type: [String, Number], default: '' },
     propertyContractId: { type: [String, Number], default: '' },
+    elevatorContractId: { type: [String, Number], default: null },
     businessKey: { type: [String, Number], default: '' },
     currEntityId: { type: [String, Number], default: '' },
     selectedApproval: { type: Object, default: () => ({}) },
@@ -53,6 +62,14 @@ export default {
     return { leaseResult: null, propertyResult: null }
   },
   computed: {
+    elevatorId() {
+      // 提交时的空值也属于审批快照，不能用后来绑定的电梯协议覆盖。
+      const params = this.beforehandParams || {}
+      const snapshot = params.elevatorContractId ?? this.selectedApproval?.beforehandParams?.elevatorContractId ?? this.elevatorContractId
+      if (snapshot != null) return String(snapshot).trim()
+      if (params.leaseContractId || this.leaseContractId || this.businessKey || this.selectedApproval?.businessKey) return ''
+      return String(recordField(this.contractRows[0] || {}, 'elevatorContractId') ?? '').trim()
+    },
     contractRows() {
       if (this.row.length) return this.row
       const id = this.leaseContractId || this.beforehandParams?.leaseContractId || this.businessKey || this.currEntityId || this.selectedApproval?.businessKey
@@ -103,6 +120,7 @@ export default {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: auto minmax(420px, 1fr);
+  grid-auto-rows: minmax(420px, 65vh);
   gap: 12px;
   height: calc(100vh - 110px);
   max-height: 100%;
@@ -112,7 +130,8 @@ export default {
   overflow-y: auto;
 }
 
-.approval {
+.approval,
+.elevator-pane {
   min-width: 0;
   grid-column: 1 / -1;
 }

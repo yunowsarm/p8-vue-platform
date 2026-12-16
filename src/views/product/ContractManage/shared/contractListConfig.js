@@ -45,16 +45,14 @@ export const actions = [
   { key: 'downloadProperty', group: '物业合同', label: '下载', bound: true },
   { key: 'bindElevator', group: '电梯协议', label: '绑定', title: '绑定电梯租赁协议', elevatorBound: false },
   { key: 'viewElevator', group: '电梯协议', label: '查看', title: '查看电梯租赁协议', elevatorBound: true },
-  { key: 'editElevator', group: '电梯协议', label: '修改', title: '修改电梯租赁协议', elevatorBound: true },
+  { key: 'editElevator', group: '电梯协议', label: '修改', title: '修改电梯租赁协议', elevatorBound: true, disabled: ['1', '2'] },
   { key: 'downloadElevator', group: '电梯协议', label: '下载', elevatorBound: true },
-  { key: 'submitElevator', group: '电梯审批', label: '提交审批', title: '提交电梯协议审批', elevatorBound: true },
-  { key: 'progressElevator', group: '电梯审批', label: '查看流程', title: '电梯审批流程', elevatorBound: true },
-  { key: 'submit', group: '合同审批', label: '提交', title: '合同审批', disabled: ['1', '5'] },
+  { key: 'submit', group: '合同审批', label: '提交', title: '合同审批' },
   { key: 'progress', group: '合同审批', label: '查看流程', disabled: ['0', '5'] }
 ]
 
 export function primaryAction(row) {
-  if (!row.bound && row.status === '5') return { key: 'bindProperty', label: '绑定物业' }
+  if (!row.bound) return { key: 'bindProperty', label: '绑定物业' }
   if (['1', '2'].includes(row.status)) return { key: 'progress', label: '查看流程' }
   return { key: 'submit', label: row.status === '3' ? '重新提交' : '提交审批' }
 }
@@ -78,5 +76,6 @@ export function actionGroups(row) {
 
 export function actionDisabled(action, row) {
   if (action.key === 'create') return false
+  if (action.key === 'submit') return !row?.id || !row.bound || !['0', '3'].includes(row.status)
   return !row?.id || !!action.disabled?.includes(row.status) || !matchesBinding(action, row)
 }

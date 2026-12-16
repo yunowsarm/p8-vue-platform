@@ -83,7 +83,7 @@
       <process-dialog-view
         v-if="isProgress"
         :business-id="selectedId"
-        :process-definition-key="panel === 'progressElevator' ? 'elevatorContractApproval' : 'leaseContractCountersign'"
+        process-definition-key="leaseContractCountersign"
         @close="closePanel" />
       <component :is="dialog" v-else :row="selected" @success="load" @close="closePanel" />
     </el-dialog>
@@ -114,7 +114,6 @@ const editors = {
   viewProperty: () => import('./propertyContract/view.vue')
 }
 const dialogs = {
-  submitElevator: () => import('@/views/components/processDialog/elevatorContractApproval.vue'),
   submit: () => import('@/views/components/processDialog/leaseContractCountersign.vue'),
   attachments: () => import('./uploadAttachments.vue')
 }
@@ -155,7 +154,7 @@ export default {
       return editors[this.panel]
     },
     isProgress() {
-      return this.panel === 'progress' || this.panel === 'progressElevator'
+      return this.panel === 'progress'
     },
     dialog() {
       return this.isProgress || dialogs[this.panel]
@@ -274,7 +273,7 @@ export default {
         return
       }
       this.selected = row ? [{ ...row.record, ID: row.id, ENTERPRISE_FULLNAME: row.enterpriseFullname }] : []
-      this.selectedId = key === 'progressElevator' ? row.elevatorId : row?.id || ''
+      this.selectedId = row?.id || ''
       this.panel = key
     },
     saved() {

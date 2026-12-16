@@ -179,7 +179,7 @@
                     :for="'contract-attribute-' + key">
                     <el-select
                       :id="'contract-attribute-' + key"
-                      :value="values[key]"
+                      :value="fieldValue(key)"
                       :loading="key === 'roomId' && roomsLoading"
                       :placeholder="'请选择' + fieldDefinitions[key].label"
                       class="full-width"
@@ -235,7 +235,7 @@ import { loadContractEnterprises } from './contractEnterprise'
 import { downloadContract } from './contractDownload'
 import ContractInlineField from './ContractInlineField.vue'
 import { compareClauseOrder, insertClauseOrder, normalizeClauseIndex } from './clauseOrder'
-import { getOfficeRegions, loadContractLocationTree, loadOfficeBuildingList, loadOfficeRooms, officeBuildingNumber } from './contractLocation'
+import { loadContractLocationTree, loadOfficeBuildingList, loadOfficeRooms, officeBuildingNumber } from './contractLocation'
 import {
   AMOUNT_SOURCE,
   FIELD_DEFINITIONS,
@@ -523,20 +523,30 @@ export default {
       })
     },
     buildingNumberOptions() {
-      const numbers = new Set((this.officeBuildings || []).map(officeBuildingNumber).filter(Boolean))
-      return [...numbers].sort((a, b) => Number(a) - Number(b)).map((value) => ({ value, label: value }))
+      return (this.officeBuildings || [])
+        .map((building) => ({ value: building.ID, label: officeBuildingNumber(building) || building.NAME }))
+        .sort((a, b) => String(a.label).localeCompare(b.label, 'zh-CN', { numeric: true }))
+    },
+    selectedOfficeBuilding() {
+      const value = String(this.values.buildingNumber ?? '').trim()
+      if (!value) return null
+      const selected = this.buildingNumberOptions.find((option) => option.value === value)
+      if (selected) return selected
+      const matches = this.buildingNumberOptions.filter((option) => option.label === value)
+      return matches.length === 1 ? matches[0] : null
     },
     roomOptions() {
       const regions = this.officeRegions.filter((region) => !this.values.region || region.ID === this.values.region)
       const floors = new Set(regions.flatMap((region) => [region.ID, ...(region.children || []).map((floor) => floor.ID)]))
       const options = new Map()
       for (const room of this.rooms || []) {
-        if (floors.has(room.floorId) || (!this.values.region && !this.floorTreeData.length)) options.set(room.id, { value: room.id, label: room.name })
+        if (floors.has(room.floorId)) options.set(room.id, { value: room.id, label: room.name })
       }
       return [...options.values()].sort((a, b) => a.label.localeCompare(b.label, 'zh-CN', { numeric: true }))
     },
     officeRegions() {
-      return getOfficeRegions(this.floorTreeData, this.values.buildingNumber)
+      const id = this.selectedOfficeBuilding?.value
+      return this.floorTreeData.find((building) => building.ID === id)?.children || []
     },
     locationTree() {
       if (this.premisesType !== 'office') return this.floorTreeData
@@ -552,7 +562,7 @@ export default {
     premisesType(type) {
       if (type === 'office') {
         this.loadRooms(true)
-        if (!this.readOnly) this.loadOfficeBuildings()
+        this.loadOfficeBuildings()
       }
     }
   },
@@ -961,12 +971,14 @@ export default {
       }
       if (field === 'code' || field === 'company') return this.contractAttribute[field]
       if (AMOUNT_SOURCE[field]) return amountInChinese(this.fieldValue(AMOUNT_SOURCE[field]))
+      if (field === 'buildingNumber' && this.premisesType === 'office') return this.selectedOfficeBuilding?.value || ''
       if (field === 'region' && this.premisesType === 'office') return this.values.region ?? ''
       if (locationFields.includes(field)) return this.locationPath[locationFields.indexOf(field)] || this.values[field] || ''
       return this.values[field] ?? ''
     },
     displayFieldValue(field, emptyValue = '') {
       const value = this.fieldValue(field)
+      if (field === 'buildingNumber' && this.premisesType === 'office') return this.selectedOfficeBuilding?.label || emptyValue
       if (field === 'roomId') return this.rooms?.find(({ id }) => id === value)?.name || emptyValue
       if (value === '') return emptyValue
       const options = this.fieldOptions(field)
@@ -984,7 +996,7 @@ export default {
         this.updateLocation(path ? path.map(({ ID }) => ID) : this.locationPath.slice(0, level))
         return
       }
-      if (field === 'buildingNumber' && this.values[field] === value) return
+      if (field === 'buildingNumber' && this.fieldValue(field) === value && value) return
       const previous = this.receptionFill.length ? { ...this.values } : null
       this.$set(this.values, field, value ?? '')
       if (field === 'buildingNumber' && this.premisesType === 'office') {
@@ -1184,6 +1196,10 @@ export default {
         if (this.contractType !== 'lease' && code === String(this.values.mainContractCode).trim()) throw new Error('合同编号不能与租赁主合同编号相同')
         if (!this.items.length || this.items.some(({ content }) => !content.trim())) throw new Error('请填写条款内容后再保存')
         const values = { ...this.values }
+        if (this.premisesType === 'office' && values.buildingNumber) {
+          if (!this.selectedOfficeBuilding) throw new Error('请重新选择办公楼楼号')
+          values.buildingNumber = this.selectedOfficeBuilding.value
+        }
         this.validateFields(values)
         const fields = this.formFields.map(({ key }) => key)
         fields.push(...signers.filter((key) => this.fields.includes(key)))
