@@ -70,7 +70,8 @@
 </template>
 
 <script>
-import { P8Drawer as CommonDrawer, P8Tabs as CommonTabs, P8ProcessApproval as BpmView } from 'p8-components-ui'
+import BpmView from '@/views/components/processDialogView/ApprovalDiagram'
+import { P8Drawer as CommonDrawer, P8Tabs as CommonTabs } from 'p8-components-ui'
 import taskApproveView from '@/views/product/My/Work/Task/Components/taskApproveView';
 import TableRender from '@/views/Framework/ComponentsMananger/Grid/Components/tableRender.vue'
 import ProcessHistoryList from '@/views/Framework/BusinessActivity/ProcessApproval/processHistoryList.vue'

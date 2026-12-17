@@ -1,5 +1,5 @@
 <template>
-  <div class="container">
+  <div class="container" :style="{ '--opinion-height': opinionHeight + 'px' }">
     <div class="approveContent">
       <common-tabs class="custom-tabs"
                    type="border-card"
@@ -57,13 +57,35 @@
         </template>
       </common-tabs>
     </div>
+    <div class="opinion-divider"
+         role="separator"
+         tabindex="0"
+         aria-label="调整审批意见区高度"
+         :aria-valuemin="150"
+         :aria-valuemax="maxOpinionHeight"
+         :aria-valuenow="opinionHeight"
+         title="上下拖动调整审批意见区高度，双击恢复默认"
+         @pointerdown="startResize"
+         @pointermove="resizeOpinion"
+         @lostpointercapture="finishResize"
+         @keydown.up.prevent="adjustHeight(opinionHeight + 20)"
+         @keydown.down.prevent="adjustHeight(opinionHeight - 20)"
+         @dblclick="adjustHeight(227)"></div>
     <div class="approveTitle">
       <template title="填写审批意见">
         <div class="contentTitle">
           <i class="el-icon-edit-outline"></i>
           填写审批意见{{ signText }}
+          <previous-opinions v-if="selectedApproval.processInstId"
+                             :key="selectedApproval.processInstId + '-' + selectedApproval.processTaskId"
+                             :approval="selectedApproval" />
+          <el-button v-for="department in leaseOpinionDepartments"
+                     :key="department"
+                     type="text"
+                     size="mini"
+                     @click="insertLeaseOpinion(department)">插入{{ department }}模板</el-button>
         </div>
-        <div style="max-height: 140px; overflow: auto;">
+        <div class="opinion-form">
           <form-list v-if="formValidate"
                      ref="form"
                      label-width="120px"
@@ -110,12 +132,17 @@
 </template>
 
 <script>
+import BpmView from '@/views/components/processDialogView/ApprovalDiagram'
+import PreviousOpinions from '@/views/components/processDialogView/PreviousOpinions'
 // import { axiosRequestSucessFunc } from '@/config/interceptors/axios'
-import { P8Form as FormList, P8ProcessApproval as BpmView, Row, Col, Button, P8TreeSelect as TreeSelect, P8Dialog as CommonDialog, P8Tabs as CommonTabs } from 'p8-components-ui'
+import { P8Form as FormList, Row, Col, Button, P8TreeSelect as TreeSelect, P8Dialog as CommonDialog, P8Tabs as CommonTabs } from 'p8-components-ui'
 import ProcessHistoryList from '@/views/Framework/BusinessActivity/ProcessApproval/processHistoryList.vue'
+import leaseOpinion from '@/views/Framework/BusinessActivity/ProcessApproval/leaseOpinion'
 export default {
+  mixins: [leaseOpinion],
   name: 'Approval',
   components: {
+    PreviousOpinions,
     TreeSelect,
     FormList,
     BpmView,
@@ -138,8 +165,9 @@ export default {
   },
   data () {
     return {
-      tabsHeight: document.documentElement.clientHeight - 346 + 'px',
-      historyHeight: document.documentElement.clientHeight - 400,
+      panelHeight: document.documentElement.clientHeight - 60,
+      preferredHeight: 227,
+      fullScreen: false,
       saveApi: 'PersonalProcessApproval.saveResult',
       formComp: '',
       currEntityId: '',
@@ -481,6 +509,18 @@ export default {
     }
   },
   computed: {
+    maxOpinionHeight () {
+      return Math.max(150, this.panelHeight - 260)
+    },
+    opinionHeight () {
+      return Math.min(this.preferredHeight, this.maxOpinionHeight)
+    },
+    tabsHeight () {
+      return Math.max(100, this.panelHeight - this.opinionHeight - 70) + 'px'
+    },
+    historyHeight () {
+      return this.fullScreen ? document.documentElement.clientHeight - 100 : Math.max(140, this.panelHeight - this.opinionHeight - 110)
+    },
     componentLoader () {
       const comp = this.formComp
 
@@ -521,6 +561,10 @@ export default {
     this.loadApprovalForm()
   },
   mounted () {
+    this.panelObserver = new ResizeObserver(([entry]) => {
+      this.panelHeight = entry.contentRect.height
+    })
+    this.panelObserver.observe(this.$el)
     this.processKey = this.selectedApproval.processKey
     if (this.ar.indexOf(this.processKey) !== -1) {
       this.historyDataApi = 'PersonalProcessApproval.customHistoryList'
@@ -533,14 +577,34 @@ export default {
     this.businessKey = this.selectedApproval.businessKey
     this.taskId = this.selectedApproval.processTaskId
   },
+  beforeDestroy () {
+    this.panelObserver.disconnect()
+  },
   methods: {
-    isFullScreen (flag) {
-      if (flag) {
-        this.historyHeight = document.documentElement.clientHeight - 100
-      } else {
-        this.historyHeight = document.documentElement.clientHeight - 400
+    startResize (event) {
+      if (event.button !== 0 || !event.isPrimary) return
+      event.currentTarget.setPointerCapture(event.pointerId)
+      this.resizeOrigin = this.opinionHeight + event.clientY
+    },
+    resizeOpinion (event) {
+      if (event.currentTarget.hasPointerCapture(event.pointerId) && this.resizeOrigin != null) {
+        this.preferredHeight = Math.min(this.maxOpinionHeight, Math.max(150, this.resizeOrigin - event.clientY))
       }
-      this.$refs.ProcessHistory.getPages(this.historyHeight)
+    },
+    finishResize () {
+      this.resizeOrigin = null
+      this.$nextTick(() => {
+        const history = this.$refs.ProcessHistory
+        if (history?.$refs.table) history.getPages(this.historyHeight)
+      })
+    },
+    adjustHeight (height) {
+      this.preferredHeight = Math.min(this.maxOpinionHeight, Math.max(150, height))
+      this.finishResize()
+    },
+    isFullScreen (flag) {
+      this.fullScreen = flag
+      this.finishResize()
     },
     tabsClick (val) {
       this.activeTabs = val.name
@@ -610,7 +674,7 @@ export default {
       }
     },
     customValidate (saveParams) {
-      this.saveParams = saveParams
+      this.saveParams = this.leaseOpinionParams(saveParams)
       this.$refs.form.submitForm(this.saveParams, this.saveApi)
     },
     rendered () {
@@ -702,7 +766,7 @@ export default {
       })
     },
     loadApprovalForm () {
-      this.formData.approvalComment = undefined
+      this.formData.approvalComment = this.initialApprovalComment()
       this.formData.approvalResult = this.dataSource[0].options.length === 1 ? '1' : ''
       this.formData.taskId = this.selectedApproval.processTaskId
       this.formData.processInstance = this.selectedApproval.processInstId
@@ -764,18 +828,45 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-$titleHeight: 80px;
 $paddingLeft: 10px;
 .container {
   height: 100%;
   z-index: 1;
 
-  // .approveTitle {
-  //   padding-left: $paddingLeft;
-  // }
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 10px var(--opinion-height);
 
+  .opinion-divider {
+    display: grid;
+    place-items: center;
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+    background: #f4f9ff;
+    &::after {
+      content: '';
+      width: 46px;
+      height: 3px;
+      border-radius: 2px;
+      background: #a6b9cd;
+    }
+    &:hover::after, &:focus::after, &:active::after {
+      background: #1890ff;
+    }
+  }
+  .approveTitle {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    padding-bottom: 6px;
+  }
+  .opinion-form {
+    overflow: auto;
+    ::v-deep .el-textarea__inner {
+      min-height: max(50px, calc(var(--opinion-height) - 180px)) !important;
+    }
+  }
   .approveContent {
-    height: calc(100% - #{$titleHeight} - 147px);
     overflow: auto;
     .bpmnDiagram {
       height: 500px;
@@ -796,7 +887,7 @@ $paddingLeft: 10px;
   }
 }
 .custom-tabs.el-tabs--top {
-  height: calc(100% - 128px) !important;
+  height: 100% !important;
   border: 0px;
   box-sizing: border-box;
   ::v-deep .el-tabs__content {
@@ -837,7 +928,7 @@ $paddingLeft: 10px;
 .contentTitle {
   border-bottom: 1px solid #efefef;
   padding-left: $paddingLeft;
-  height: 40px;
+  min-height: 40px;
   width: 100%;
   background: #f4f9ff;
   line-height: 40px;

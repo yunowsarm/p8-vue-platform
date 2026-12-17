@@ -98,9 +98,9 @@
 </template>
 
 <script>
+import BpmView from '@/views/components/processDialogView/ApprovalDiagram'
 import {
   P8Form as FormList,
-  P8ProcessApproval as BpmView,
   Row,
   Col,
   Button,

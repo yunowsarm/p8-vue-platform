@@ -12,18 +12,20 @@
         <strong>{{ file.name }}</strong>
         <span>{{ file.contract }} · {{ file.category }}</span>
       </div>
-      <el-button v-if="file.id" type="text" icon="el-icon-download" :loading="busy === file" :disabled="!!busy" @click="download(file)">下载</el-button>
+      <hint-button v-if="file.id" type="text" icon="el-icon-download" :loading="busy === file" :reason="busy ? '正在下载附件' : ''" @click="download(file)">下载</hint-button>
       <span v-else>缺少附件 ID</span>
     </div>
   </section>
 </template>
 
 <script>
+import HintButton from './HintButton.vue'
 import { saveAs } from 'file-saver'
 import { getFileTypeIcon } from '@/utils/fileTypeIcon'
 import { categories, contractAttachments, attachmentBlob } from './contractAttachments'
 
 export default {
+  components: { HintButton },
   name: 'ApprovalAttachments',
   props: {
     lease: { type: Object, default: null },

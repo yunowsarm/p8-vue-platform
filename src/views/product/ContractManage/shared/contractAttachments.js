@@ -1,6 +1,6 @@
 import { recordField } from './contractTemplate'
 
-export const categories = ['所租房屋平面图', '甲方营业执照复印件', '乙方营业执照复印件', '乙方法人或实际负责人身份证复印件', '其他附件']
+export const categories = ['所租房屋平面图', '甲方营业执照复印件', '乙方营业执照复印件', '乙方法人或实际负责人身份证复印件', '补充协议', '其他附件']
 
 export function storageName(data) {
   const path = data.filePath || data.fileUrl || data.url || ''

@@ -1,14 +1,14 @@
 <template>
   <div class="contract-actions">
-    <el-button type="text" :disabled="disabled(primary.key, row)" @click="run(primary.key)">{{ primary.label }}</el-button>
-    <el-button type="text" :disabled="disabled('attachments', row)" @click="run('attachments')">附件</el-button>
-    <el-popover v-model="open" trigger="click" placement="bottom-end" :width="row.elevatorId ? 396 : 302" :visible-arrow="false" popper-class="lease-action-panel">
+    <hint-button v-if="primary" type="text" :reason="disabledReason(primary.key, row)" @click="run(primary.key)">{{ primary.label }}</hint-button>
+    <hint-button type="text" :reason="disabledReason('attachments', row)" @click="run('attachments')">附件</hint-button>
+    <el-popover v-model="open" trigger="click" placement="bottom-end" :width="396" :visible-arrow="false" popper-class="lease-action-panel">
       <div v-if="open" class="action-groups" @keydown.esc="open = false">
         <div v-for="group in groups" :key="group.label" class="action-group" role="group" :aria-label="group.label">
-          <span>{{ group.label }}</span>
-          <el-button v-for="item in group.items" :key="item.key" type="text" :disabled="disabled(item.key, row)" :aria-label="group.label + item.label" @click="run(item.key)">
+          <span class="group-label">{{ group.label }}</span>
+          <hint-button v-for="item in group.items" :key="item.key" type="text" :reason="disabledReason(item.key, row)" :aria-label="group.label + item.label" @click="run(item.key)">
             {{ item.label }}
-          </el-button>
+          </hint-button>
         </div>
       </div>
       <el-button slot="reference" type="text" :aria-expanded="String(open)">
@@ -20,13 +20,15 @@
 </template>
 
 <script>
+import HintButton from './HintButton.vue'
 import { actionGroups, primaryAction } from './contractListConfig'
 
 export default {
   name: 'ContractActions',
+  components: { HintButton },
   props: {
     row: { type: Object, required: true },
-    disabled: { type: Function, required: true }
+    disabledReason: { type: Function, required: true }
   },
   data() {
     return { open: false }
@@ -53,7 +55,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-evenly;
-  .el-button {
+  ::v-deep .el-button {
     margin: 0;
     padding: 8px 2px;
   }
@@ -71,13 +73,13 @@ export default {
   & + & {
     border-top: 1px solid #ebeef5;
   }
-  > span {
+  > .group-label {
     width: 84px;
     margin-left: -92px;
     color: #475569;
     font-weight: 600;
   }
-  .el-button {
+  ::v-deep .el-button {
     margin: 0;
     padding: 8px 6px;
   }

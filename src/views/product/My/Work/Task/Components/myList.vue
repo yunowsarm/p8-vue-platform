@@ -307,10 +307,10 @@
 }
 </style>
 <script>
+import ProcessApprovalView from '@/views/components/processDialogView/ApprovalDiagram'
 import { Input, Button } from 'element-ui'
 import {
   P8MenuLayout as MenuLayout,
-  P8ProcessApproval as ProcessApprovalView,
   P8Drawer as CommonDrawer,
   P8NormalLayoutV1 as NormalLayout,
   P8Tree as CommonTree,

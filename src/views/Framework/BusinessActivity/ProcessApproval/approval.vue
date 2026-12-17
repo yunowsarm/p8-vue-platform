@@ -63,6 +63,14 @@
         <div class="contentTitle">
           <i class="el-icon-edit-outline"></i>
           填写审批意见{{ signText }}
+          <previous-opinions v-if="selectedApproval.processInstId"
+                             :key="selectedApproval.processInstId + '-' + selectedApproval.processTaskId"
+                             :approval="selectedApproval" />
+          <el-button v-for="department in leaseOpinionDepartments"
+                     :key="department"
+                     type="text"
+                     size="mini"
+                     @click="insertLeaseOpinion(department)">插入{{ department }}模板</el-button>
         </div>
         <div style="max-height: 140px; overflow: auto;">
           <form-list v-if="formValidate"
@@ -111,13 +119,18 @@
 </template>
 
 <script>
+import BpmView from '@/views/components/processDialogView/ApprovalDiagram'
+import PreviousOpinions from '@/views/components/processDialogView/PreviousOpinions'
 // import { axiosRequestSucessFunc } from '@/config/interceptors/axios'
-import { P8Form as FormList, P8ProcessApproval as BpmView, Row, Col, Button, P8TreeSelect as TreeSelect, P8Dialog as CommonDialog, P8Tabs as CommonTabs } from 'p8-components-ui'
+import { P8Form as FormList, Row, Col, Button, P8TreeSelect as TreeSelect, P8Dialog as CommonDialog, P8Tabs as CommonTabs } from 'p8-components-ui'
 import selectApproveUser from './selectApproveUser'
 import ProcessHistoryList from './processHistoryList'
+import leaseOpinion from '@/views/Framework/BusinessActivity/ProcessApproval/leaseOpinion'
 export default {
+  mixins: [leaseOpinion],
   name: 'Approval',
   components: {
+    PreviousOpinions,
     TreeSelect,
     FormList,
     BpmView,
@@ -584,7 +597,7 @@ export default {
       }
     },
     customValidate (saveParams) {
-      this.saveParams = saveParams
+      this.saveParams = this.leaseOpinionParams(saveParams)
       this.$refs.form.submitForm(this.saveParams, this.saveApi)
     },
     rendered () {
@@ -689,7 +702,7 @@ export default {
       })
     },
     loadApprovalForm () {
-      this.formData.approvalComment = undefined
+      this.formData.approvalComment = this.initialApprovalComment()
       this.formData.approvalResult = this.dataSource[0].options.length === 1 ? '1' : ''
       this.formData.taskId = this.selectedApproval.processTaskId
       this.formData.processInstance = this.selectedApproval.processInstId

@@ -38,13 +38,14 @@
       @custom-validate="handleSubmit" />
     <div v-else-if="isReady" class="process-actions">
       <el-button @click="handleClose">取消</el-button>
-      <el-button type="primary" :loading="submitting" @click="handleSubmit({})">提交</el-button>
+      <hint-button type="primary" :loading="submitting" :reason="submitting ? '正在提交审批' : ''" @click="handleSubmit({})">提交</hint-button>
     </div>
     <div v-else v-loading="loading" class="lease-loading" element-loading-text="加载会签流程…" />
   </div>
 </template>
 
 <script>
+import HintButton from '@/views/product/ContractManage/shared/HintButton.vue'
 import { P8Form as FormList } from 'p8-components-ui'
 import { approvalFields, approvalValues } from '../../product/ContractManage/shared/approvalFields'
 import { contractAttachments, uploadEntry } from '../../product/ContractManage/shared/contractAttachments'
@@ -65,7 +66,7 @@ function approvalContracts(lease, row) {
 
 export default {
   name: 'LeaseContractCountersign',
-  components: { FormList },
+  components: { HintButton, FormList },
   mixins: [processApproveMixin],
   data() {
     return {

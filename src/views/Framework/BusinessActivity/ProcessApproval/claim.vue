@@ -43,7 +43,8 @@
 </template>
 
 <script>
-import { P8Form as FormList, P8ProcessApproval as BpmView, Row, Col, Button, P8TreeSelect as TreeSelect, P8Dialog as CommonDialog, P8Tabs as CommonTabs } from 'p8-components-ui'
+import BpmView from '@/views/components/processDialogView/ApprovalDiagram'
+import { P8Form as FormList, Row, Col, Button, P8TreeSelect as TreeSelect, P8Dialog as CommonDialog, P8Tabs as CommonTabs } from 'p8-components-ui'
 
 import ProcessHistoryList from './processHistoryList'
 

@@ -1,7 +1,7 @@
 <template>
   <section class="lease-list" aria-label="租赁合同管理">
     <div class="toolbar">
-      <el-button size="small" type="primary" icon="el-icon-plus" @click="run('create')">新建租赁合同</el-button>
+      <hint-button size="small" type="primary" icon="el-icon-plus" :reason="disabledReason('create')" @click="run('create')">新建租赁合同</hint-button>
       <el-form class="filters" size="small" inline @submit.native.prevent="search">
         <el-form-item>
           <el-input v-model.trim="filters.code" placeholder="合同编号" aria-label="合同编号" clearable @clear="search" />
@@ -22,13 +22,15 @@
       <el-button size="small" icon="el-icon-refresh" title="刷新" aria-label="刷新" @click="refresh" />
       <el-popover placement="bottom-end" trigger="click" title="显示列">
         <el-checkbox-group v-model="visibleKeys" class="lease-columns">
-          <el-checkbox v-for="column in columns" :key="column.key" :label="column.key" :disabled="column.key === 'code'">{{ column.label }}</el-checkbox>
+          <el-checkbox v-for="column in columns" :key="column.key" :label="column.key" :disabled="column.key === 'code'" :title="column.key === 'code' ? '合同编号为必显列' : ''">
+            {{ column.label }}
+          </el-checkbox>
         </el-checkbox-group>
         <el-button slot="reference" size="small" icon="el-icon-setting" title="显示列" aria-label="显示列" />
       </el-popover>
     </div>
 
-    <div class="table-area" :style="{ '--row-count': Math.min(size, total || 1) }">
+    <div class="table-area" :class="{ 'fit-page': size === 10 }">
       <el-table v-loading="loading" :data="rows" height="100%" border highlight-current-row row-key="id">
         <template slot="empty">
           <span v-if="error">
@@ -39,7 +41,15 @@
         </template>
         <el-table-column v-for="column in visibleColumns" :key="column.key" :prop="column.key" :label="column.label" :min-width="column.width" :align="column.align || 'center'" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-button v-if="column.key === 'code' && row.code" type="text" class="contract-code" @click="run('viewLease', row)">{{ row.code }}</el-button>
+            <template v-if="column.key === 'code'">
+              <div class="contract-identity">
+                <el-tag v-if="row.businessLabel" size="mini" :type="row.businessLabel === '扩租' ? 'warning' : 'primary'">{{ row.businessLabel }}</el-tag>
+                <hint-button v-if="row.code" type="text" class="contract-code" :reason="disabledReason('viewLease', row)" @click="run('viewLease', row)">{{ row.code }}</hint-button>
+                <span v-else>—</span>
+                <el-tag v-for="label in row.sourceLabels" :key="label" size="mini" type="info">已{{ label }}</el-tag>
+              </div>
+              <small v-if="row.businessLabel" class="contract-detail">原合同编号 {{ display(row.sourceCode) }}</small>
+            </template>
             <span v-else>{{ display(row[column.key]) }}</span>
             <small v-if="column.secondary" class="contract-detail">{{ display(row[column.secondary]) }}</small>
           </template>
@@ -52,12 +62,14 @@
         </el-table-column>
         <el-table-column label="操作" width="234" fixed="right" align="center">
           <template #default="{ row }">
-            <contract-actions :row="row" :disabled="disabled" @run="run($event, row)" />
+            <contract-actions :row="row" :disabled-reason="disabledReason" @run="run($event, row)" />
           </template>
         </el-table-column>
       </el-table>
     </div>
     <el-pagination
+      background
+      :pager-count="5"
       :current-page="current"
       :page-size="size"
       :page-sizes="[10, 20, 50, 100]"
@@ -76,16 +88,13 @@
       class="dragDialog"
       :custom-class="isProgress ? 'lease-list-progress' : 'lease-list-dialog'"
       :fullscreen="isProgress"
-      :width="panel === 'submit' ? 'min(960px, 94vw)' : 'min(740px, 94vw)'"
+      :width="panel === 'rentPlan' ? 'min(1340px, 96vw)' : panel === 'submit' ? 'min(960px, 94vw)' : 'min(740px, 94vw)'"
       :title="title"
       :close-on-click-modal="false"
       @close="closePanel">
-      <process-dialog-view
-        v-if="isProgress"
-        :business-id="selectedId"
-        :process-definition-key="panel === 'progressElevator' ? 'elevatorContractApproval' : 'leaseContractCountersign'"
-        @close="closePanel" />
-      <component :is="dialog" v-else :row="selected" @success="load" @close="closePanel" />
+      <process-dialog-view v-if="isProgress" :business-id="selectedId" :process-definition-key="progressKeys[panel]" @close="closePanel" />
+      <component :is="dialog" v-else-if="panel === 'rentPlan'" :contract-id="selectedId" :code="selected[0].code" :company="selected[0].enterpriseFullname" />
+      <component :is="dialog" v-else :row="selected" v-bind="panel === 'attachments' ? { readOnly: attachmentsReadOnly } : {}" @success="load" @close="closePanel" />
     </el-dialog>
   </section>
 </template>
@@ -95,9 +104,11 @@ import { saveAs } from 'file-saver'
 import { loadContractEnterprises } from './shared/contractEnterprise'
 import { recordField } from './shared/contractTemplate'
 import { loadContractLocationTree, loadOfficeRooms } from './shared/contractLocation'
-import { contractListApi, contractListRow } from './shared/contractListApi'
+import { contractListApi, contractListRow, loadContractRelations } from './shared/contractListApi'
+import HintButton from './shared/HintButton.vue'
 import ContractActions from './shared/ContractActions.vue'
-import { columns, statuses, actions, tableColumns, actionDisabled } from './shared/contractListConfig'
+import { saveRent } from './shared/rentPlan'
+import { columns, statuses, actions, tableColumns, actionDisabledReason, progressKeys } from './shared/contractListConfig'
 
 const leaseEditor = () => import('./leaseContract/index.vue')
 const propertyEditor = () => import('./propertyContract/index.vue')
@@ -116,6 +127,8 @@ const editors = {
   viewProperty: () => import('./propertyContract/view.vue')
 }
 const dialogs = {
+  rentPlan: () => import('./shared/RentPlan.vue'),
+  entry: () => import('@/views/components/processDialog/entryApproval.vue'),
   terminate: () => import('@/views/components/processDialog/leaseTerminationApproval.vue'),
   submitElevator: () => import('@/views/components/processDialog/elevatorContractApproval.vue'),
   submit: () => import('@/views/components/processDialog/leaseContractCountersign.vue'),
@@ -125,11 +138,12 @@ const emptyFilters = () => ({ code: '', enterpriseFullname: '', approveStatus: '
 
 export default {
   name: 'LeaseContractList',
-  components: { ContractActions, ProcessDialogView: () => import('@/views/components/processDialogView/index.vue') },
+  components: { HintButton, ContractActions, ProcessDialogView: () => import('@/views/components/processDialogView/index.vue') },
   data() {
     return {
       columns,
       statuses,
+      progressKeys,
       visibleKeys: columns.map((column) => column.key),
       filters: emptyFilters(),
       query: emptyFilters(),
@@ -147,6 +161,10 @@ export default {
     }
   },
   computed: {
+    attachmentsReadOnly() {
+      const row = this.rows.find((item) => item.id === this.selectedId)
+      return row?.status === '10' || !!row?.sourceLabels?.length
+    },
     visibleColumns() {
       return tableColumns(this.visibleKeys)
     },
@@ -161,10 +179,10 @@ export default {
       return this.panel === 'renew' || this.panel === 'expand'
     },
     editorProps() {
-      return this.isLeaseCopy ? { copySource: this.selected[0] } : { row: this.selected }
+      return this.isLeaseCopy ? { copySource: this.selected[0], businessType: this.panel === 'renew' ? 'RENEW' : 'EXPAND' } : { row: this.selected }
     },
     isProgress() {
-      return this.panel === 'progress' || this.panel === 'progressElevator'
+      return Boolean(progressKeys[this.panel])
     },
     dialog() {
       return this.isProgress || dialogs[this.panel]
@@ -237,7 +255,7 @@ export default {
           this.current = last
           return this.load()
         }
-        const [companies, locations, rooms] = records.length
+        const [companies, locations, rooms, relations] = records.length
           ? await Promise.all([
               this.lookup('_companies', loadContractEnterprises),
               this.lookup('_locations', async (api) => {
@@ -250,11 +268,12 @@ export default {
                 collect(await loadContractLocationTree(api, { useFloorLocation: true }))
                 return names
               }),
-              records.some((record) => recordField(record, 'roomId')) ? this.lookup('_rooms', async (api) => new Map((await loadOfficeRooms(api)).map(({ id, name }) => [id, name]))) : null
+              records.some((record) => recordField(record, 'roomId')) ? this.lookup('_rooms', async (api) => new Map((await loadOfficeRooms(api)).map(({ id, name }) => [id, name]))) : null,
+              loadContractRelations(this.$api, records)
             ])
           : []
         if (request !== this.requestId) return
-        this.rows = records.map((record) => contractListRow(record, companies, locations, rooms))
+        this.rows = records.map((record) => ({ ...contractListRow(record, companies, locations, rooms), ...relations(record) }))
       } catch (error) {
         if (request !== this.requestId) return
         this.rows = []
@@ -264,12 +283,32 @@ export default {
         if (request === this.requestId) this.loading = false
       }
     },
-    disabled(key, row) {
+    disabledReason(key, row) {
       const action = actions.find((item) => item.key === key)
-      return this.busy || !action || actionDisabled(action, row)
+      if (this.busy) return '正在处理合同操作，请稍候'
+      return action ? actionDisabledReason(action, row) : '操作不可用'
     },
     async run(key, row) {
-      if (this.disabled(key, row)) return
+      if (this.disabledReason(key, row)) return
+      if (key === 'rentPlan') {
+        if (!row.hasRent) {
+          this.busy = true
+          try {
+            await saveRent(this.$api, 'rentinsert', { id: row.id })
+            row.hasRent = true
+            row.record.hasRent = true
+          } catch (error) {
+            this.$message.error(error?.head?.message || error?.message || '生成收款计划失败')
+            return
+          } finally {
+            this.busy = false
+          }
+        }
+        this.selected = [row]
+        this.selectedId = row.id
+        this.panel = key
+        return
+      }
       if (['downloadLease', 'downloadProperty', 'downloadElevator'].includes(key)) {
         this.busy = true
         try {
@@ -309,11 +348,13 @@ export default {
 
 <style scoped lang="scss">
 .lease-list {
-  height: calc(100% - 12px);
+  height: 100%;
+  container-type: inline-size;
+  min-width: 0;
   min-height: 320px;
   display: flex;
   flex-direction: column;
-  padding: 12px;
+  padding: 12px 12px 8px;
   box-sizing: border-box;
   background: #fff;
   color: #303133;
@@ -325,10 +366,11 @@ export default {
     align-items: center;
   }
   .toolbar {
+    flex: none;
     margin-bottom: 12px;
   }
   .filters {
-    margin-left: auto;
+    margin-inline-start: auto;
     .el-form-item {
       margin: 0;
     }
@@ -340,9 +382,16 @@ export default {
   .table-area {
     --row-height: 68px;
     --header-height: 40px;
-    flex: 0 1 100%;
+    flex: 1 1 0;
+    min-width: 0;
     min-height: 0;
-    max-height: calc(var(--header-height) + var(--row-count) * var(--row-height) + 2px);
+    container-type: size;
+  }
+  @supports (height: 1cqh) {
+    // 按整页分配高度，末页不足十条时保持相同行高。
+    .table-area.fit-page ::v-deep .el-table__body tr {
+      height: clamp(54px, calc((100cqh - var(--header-height) - 2px) / 10), 88px);
+    }
   }
   .table-area ::v-deep .el-table th {
     height: var(--header-height);
@@ -361,6 +410,13 @@ export default {
   .table-area ::v-deep .el-table td {
     padding: 0;
   }
+  .contract-identity {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
   .contract-code {
     padding: 0;
     line-height: 21px;
@@ -371,16 +427,35 @@ export default {
   }
   .el-pagination {
     display: flex;
-    flex: 1 0 48px;
-    max-height: 76px;
+    flex: none;
+    flex-wrap: wrap;
+    row-gap: 8px;
     align-items: center;
-    justify-content: safe flex-end;
-    padding: 0 12px;
+    justify-content: flex-end;
+    padding: 10px 0 2px;
     box-sizing: border-box;
-    text-align: right;
-    overflow-x: auto;
-    ::v-deep > * {
-      flex-shrink: 0;
+    ::v-deep .el-pagination__jump {
+      margin-inline: 12px 0;
+    }
+  }
+  @container (max-width: 610px) {
+    .el-pagination {
+      ::v-deep .el-pagination__sizes {
+        margin-inline-end: 0;
+      }
+      ::v-deep .el-pagination__jump {
+        display: none;
+      }
+    }
+    .filters {
+      flex: 1 0 100%;
+      .el-form-item {
+        flex: 1 1 140px;
+      }
+      .el-input,
+      .el-select {
+        width: 100%;
+      }
     }
   }
 }

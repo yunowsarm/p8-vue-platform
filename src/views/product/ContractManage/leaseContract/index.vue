@@ -1,5 +1,5 @@
 <template>
-  <contract-editor contract-type="lease" :row="row" :copy-source="copySource" v-on="$listeners" />
+  <contract-editor contract-type="lease" :row="row" :copy-source="copySource" :business-type="businessType" v-on="$listeners" />
 </template>
 
 <script>
@@ -10,6 +10,7 @@ export default {
   components: { ContractEditor },
   props: {
     copySource: { type: Object, default: null },
+    businessType: { type: String, default: '' },
     row: {
       type: Array,
       default: () => []

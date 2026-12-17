@@ -442,7 +442,35 @@ export const repositoryApi = {
       method: 'POST',
       path: '/jt/rent/insert',
       mockPath: '/jt/rent/insert',
-      desc: '新建应收租金'
+      desc: '生成收款计划'
+    },
+    {
+      name: 'rentList',
+      method: 'GET',
+      path: '/jt/rent/list',
+      mockPath: '/jt/rent/list',
+      desc: '查询收款计划'
+    },
+    {
+      name: 'rentEdit',
+      method: 'POST',
+      path: '/jt/rent/edit',
+      mockPath: '/jt/rent/edit',
+      desc: '编辑收款计划'
+    },
+    {
+      name: 'rentAdd',
+      method: 'POST',
+      path: '/jt/rent/add',
+      mockPath: '/jt/rent/add',
+      desc: '新增收款计划行'
+    },
+    {
+      name: 'rentDelete',
+      method: 'POST',
+      path: '/jt/rent/delete?id={id}',
+      mockPath: '/jt/rent/delete?id={id}',
+      desc: '删除收款计划行'
     },
     {
       name: 'downloadTemplate',

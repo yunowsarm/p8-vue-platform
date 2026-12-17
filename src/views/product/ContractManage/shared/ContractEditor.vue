@@ -4,8 +4,8 @@
       <div class="container" :class="{ 'comparison-only': compareWithTemplate }">
         <div v-if="!readOnly" class="draggable-group">
           <div class="draggable" :draggable="canEdit" @dragstart="startDrag" title="拖到正文中新增条款">文本输入框</div>
-          <el-button type="primary" :loading="saveAction === 'save'" :disabled="!canEdit" @click="saveTemplate()">保存合同</el-button>
-          <el-button type="primary" plain :loading="saveAction === 'close'" :disabled="!canEdit" @click="saveTemplate(true)">保存并关闭</el-button>
+          <hint-button type="primary" :loading="saveAction === 'save'" :reason="editReason" @click="saveTemplate()">保存合同</hint-button>
+          <hint-button type="primary" plain :loading="saveAction === 'close'" :reason="editReason" @click="saveTemplate(true)">保存并关闭</hint-button>
         </div>
 
         <el-drawer v-if="elevatorOpen" :visible.sync="elevatorOpen" title="电梯租赁协议" size="100%" custom-class="lease-list-editor" append-to-body :wrapper-closable="false">
@@ -41,9 +41,15 @@
               @visible-change="loadReceptionOptions">
               <el-option v-for="option in receptionOptions" :key="option.value" :label="option.label" :value="option.value" :disabled="option.disabled" />
             </el-select>
-            <el-button v-if="isEditMode && !compareWithTemplate && !loading && !loadError" size="small" icon="el-icon-download" :loading="downloading" :disabled="saving" @click="downloadSaved">
+            <hint-button
+              v-if="isEditMode && !compareWithTemplate && !loading && !loadError"
+              size="small"
+              icon="el-icon-download"
+              :loading="downloading"
+              :reason="saving ? '正在保存合同' : downloading ? '正在下载合同' : ''"
+              @click="downloadSaved">
               下载已保存版本
-            </el-button>
+            </hint-button>
             <el-button v-if="savedLease && canEdit" size="small" @click="elevatorOpen = true">电梯租赁协议</el-button>
             <span v-if="receptionConflict" class="template-reception-conflict" role="status">{{ receptionConflict }}，已自动取消关联</span>
           </div>
@@ -127,7 +133,7 @@
                     <el-option label="签章分隔段落" :value="3" />
                   </el-select>
                 </el-form-item>
-                <el-button size="small" :disabled="!canEdit" @click="removeItem">文本删除</el-button>
+                <hint-button size="small" :reason="editReason" @click="removeItem">文本删除</hint-button>
               </el-form>
               <p v-else class="select-hint">点击左侧条款可编辑文本属性</p>
             </el-tab-pane>
@@ -227,6 +233,7 @@
 </template>
 
 <script>
+import HintButton from './HintButton.vue'
 import { P8ListLayout as ListLayout } from 'p8-components-ui'
 import moment from 'moment'
 import { normalizeLead } from '@/views/components/intentionInquiry/analysisData'
@@ -357,7 +364,7 @@ function rememberCreatedLease(receptionId) {
 
 export default {
   name: 'ContractEditor',
-  components: { ListLayout, ContractInlineField, ElevatorContract: () => import('../elevatorContract/index.vue') },
+  components: { HintButton, ListLayout, ContractInlineField, ElevatorContract: () => import('../elevatorContract/index.vue') },
   props: {
     row: {
       type: Array,
@@ -370,6 +377,7 @@ export default {
     },
     parentLease: { type: Object, default: null },
     copySource: { type: Object, default: null },
+    businessType: { type: String, default: '' },
     readOnly: Boolean,
     compareWithTemplate: Boolean
   },
@@ -391,6 +399,7 @@ export default {
       mainCodeLocked: false,
       downloading: false,
       savedLease: null,
+      editingId: '',
       sourceCode: '',
       elevatorOpen: false,
       savedElevator: null,
@@ -423,6 +432,13 @@ export default {
     },
     saving() {
       return Boolean(this.saveAction)
+    },
+    editReason() {
+      if (this.canEdit) return ''
+      if (this.readOnly) return '合同处于只读状态'
+      if (this.saving) return '正在保存合同'
+      if (this.loadError) return '合同加载失败，请重新加载'
+      return '正在加载合同信息'
     },
     canEdit() {
       return !this.readOnly && !this.loading && !this.saving && !this.receptionDetailLoading && !this.loadError
@@ -782,6 +798,7 @@ export default {
       const detailRecord = await queryContractRecord(this.$api, id)
       const detail = contractFormFromRecord(detailRecord)
       return {
+        id,
         source: detailRecord,
         code: detail.code || form.code,
         company: detail.company || form.company,
@@ -951,6 +968,7 @@ export default {
         this.items = this.readOnly ? items : this.withOriginalClauses(items, originalClauses)
         // 续租和扩租只复用条款与属性，不继承原合同的编号、线索或子合同关联。
         const copying = this.copySource && !this.isEditMode
+        this.editingId = copying ? '' : form.id || ''
         if (copying) this.sourceCode = form.code.trim()
         this.contractAttribute = { code: copying ? '' : form.code, company: form.company }
         if (this.contractType === 'lease' && !copying) {
@@ -1246,6 +1264,42 @@ export default {
       this.items.splice(index, 1)
       this.selected = null
     },
+    async saveIdentity(code) {
+      if (this.isEditMode) {
+        if (!this.editingId) this.editingId = await this.resolveSavedId(code)
+        if (!this.editingId) throw new Error('无法确认合同 ID，请刷新列表后重新打开合同')
+        return { id: this.editingId }
+      }
+      if (!this.copySource) return { createOnly: true }
+      const sourceContractId = contractRecordId(this.copySource)
+      if (!sourceContractId || !['RENEW', 'EXPAND'].includes(this.businessType)) throw new Error('续租或扩租来源信息不完整，请重新打开合同')
+      return { createOnly: true, sourceContractId, businessType: this.businessType }
+    },
+    // buildTemplate 新建成功只返回 true。继续保存时从主合同定位本次新建的合同，不能拿主合同 ID 修改子合同。
+    async resolveSavedId(code) {
+      const isLease = this.contractType === 'lease'
+      const mainCode = isLease ? code : String(this.values.mainContractCode || '').trim()
+      if (!mainCode) return ''
+      let main
+      let offset = 0
+      for (let pageNo = 1; ; pageNo++) {
+        const page = await this.$api['yqRequestApi.getContractListApi']({ code: mainCode, pageNo, pageSize: 100 })
+        if (!Array.isArray(page?.records) || !page.records.length) return ''
+        const matches = page.records.filter((row) => contractFormFromRecord(row).code.trim() === mainCode)
+        if (matches.length > 1) return ''
+        main = matches[0]
+        offset += page.records.length
+        if (main || offset >= Number(page.total || 0)) break
+      }
+      if (!main) return ''
+      let id = contractRecordId(main)
+      if (this.isElevator) id = main.elevatorContract?.id || recordField(main, 'elevatorContractId')
+      if (this.contractType === 'property') id = propertyContractLink(main).id
+      if (!id) return ''
+      const detail = contractFormFromRecord(await queryContractRecord(this.$api, id))
+      if (detail.code.trim() !== code || detail.templateKind !== this.templateKind) return ''
+      return String(id)
+    },
     async saveTemplate(closeAfterSave = false) {
       if (!this.canEdit) return
       this.saveAction = closeAfterSave ? 'close' : 'save'
@@ -1283,6 +1337,7 @@ export default {
           if (available !== '200') throw new Error('合同编号检查失败，请稍后重试')
         }
         const payload = {
+          ...(await this.saveIdentity(code)),
           code,
           templateKind: this.templateKind,
           ...(company ? { company } : {}),
@@ -1292,9 +1347,9 @@ export default {
         }
         const saved = !this.isEditMode && payload.receptionId ? await this.saveNewReceptionLease(payload) : await this.$api['baseData.buildTemplate'](payload)
         if (saved !== true) throw new Error('保存失败')
-        const snapshot = { code, relativePerson: company, templateKind: this.templateKind, templateValues: JSON.stringify(valueList) }
+        const snapshot = { id: this.editingId, code, relativePerson: company, templateKind: this.templateKind, templateValues: JSON.stringify(valueList) }
         if (this.contractType === 'lease') this.savedLease = { ...this.savedLease, ...snapshot }
-        if (this.isElevator) this.$emit('agreement-saved', { ...snapshot, id: contractRecordId(this.row[0] || (this.isEditMode && this.parentLease) || {}) })
+        if (this.isElevator) this.$emit('agreement-saved', snapshot)
         this.contractAttribute.code = code
         this.isEditMode = true
         if (this.contractType !== 'lease') this.mainCodeLocked = true

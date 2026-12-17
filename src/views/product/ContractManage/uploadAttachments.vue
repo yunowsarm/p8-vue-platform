@@ -10,15 +10,17 @@
           合同编号
           <strong>{{ code || '—' }}</strong>
         </div>
-        <span>支持多选，保存后生效</span>
+        <span>{{ locked ? '附件仅供查看和下载' : '支持多选，保存后生效' }}</span>
       </header>
       <div class="attachment-list">
         <section v-for="group in groups" :key="group.type" class="attachment-group">
           <div class="group-title">
             <h3>{{ group.type }}</h3>
             <span class="file-count" :class="{ populated: group.files.length }">{{ group.files.length ? group.files.length + ' 个文件' : '未上传' }}</span>
-            <el-upload action="" multiple :show-file-list="false" :disabled="saving" :http-request="(options) => upload(options.file, group)" :on-error="uploadFailed">
-              <el-button size="small" type="text" icon="el-icon-upload2" :disabled="saving" :aria-label="'上传' + group.type">{{ group.files.length ? '继续上传' : '上传文件' }}</el-button>
+            <el-upload v-if="!locked" action="" multiple :show-file-list="false" :disabled="saving" :http-request="(options) => upload(options.file, group)" :on-error="uploadFailed">
+              <hint-button size="small" type="text" icon="el-icon-upload2" :reason="saving ? '正在保存附件' : ''" :aria-label="'上传' + group.type">
+                {{ group.files.length ? '继续上传' : '上传文件' }}
+              </hint-button>
             </el-upload>
           </div>
           <div v-for="(item, index) in group.files" :key="index" class="attachment-file">
@@ -26,32 +28,36 @@
             <button v-if="item.local || item.id" type="button" class="filename" @click="download(item)">{{ item.name }}</button>
             <span v-else class="filename">{{ item.name }}</span>
             <span v-if="item.local" class="new-file">待保存</span>
-            <el-button type="text" :disabled="saving" :aria-label="'移除' + item.name" @click="remove(group, index)">移除</el-button>
+            <hint-button v-if="!locked" type="text" :reason="saving ? '正在保存附件' : ''" :aria-label="'移除' + item.name" @click="remove(group, index)">移除</hint-button>
           </div>
         </section>
       </div>
       <footer>
         <span aria-live="polite">{{ pending ? '正在上传 ' + pending + ' 个文件' : '共 ' + files.length + ' 个附件' }}</span>
-        <el-button size="small" :disabled="saving || pending > 0" @click="$emit('close')">取消</el-button>
-        <el-button size="small" type="primary" :loading="saving" :disabled="pending > 0 || !changed" @click="save">保存</el-button>
+        <hint-button size="small" :reason="pendingReason" @click="$emit('close')">{{ locked ? '关闭' : '取消' }}</hint-button>
+        <hint-button v-if="!locked" size="small" type="primary" :loading="saving" :reason="pendingReason || (!changed ? '请先上传或移除附件' : '')" @click="save">保存</hint-button>
       </footer>
     </template>
   </section>
 </template>
 
 <script>
+import HintButton from './shared/HintButton.vue'
 import { saveAs } from 'file-saver'
-import { contractFormFromRecord, contractRecordId, queryContractRecord } from './shared/contractTemplate'
+import { contractFormFromRecord, contractRecordId, queryContractRecord, recordField } from './shared/contractTemplate'
 import { categories, storageName, uploadEntry, attachment, contractAttachments, attachmentBlob } from './shared/contractAttachments'
 
 export default {
+  components: { HintButton },
   name: 'ContractUploadAttachments',
   props: {
+    readOnly: Boolean,
     row: { type: Array, default: () => [] }
   },
   data() {
     return {
       code: '',
+      detailLocked: false,
       groups: [],
       removed: [],
       loading: false,
@@ -62,6 +68,13 @@ export default {
     }
   },
   computed: {
+    pendingReason() {
+      if (this.saving) return '正在保存附件'
+      return this.pending ? '请等待附件上传完成' : ''
+    },
+    locked() {
+      return this.readOnly || this.detailLocked
+    },
     contractId() {
       return this.row.length === 1 && this.row[0] ? contractRecordId(this.row[0]) : ''
     },
@@ -91,6 +104,7 @@ export default {
       try {
         const record = await queryContractRecord(this.$api, this.contractId)
         if (version !== this.version) return
+        this.detailLocked = ['1', '6', '9', '10'].includes(String(recordField(record, 'approveStatus')))
         this.code = contractFormFromRecord(record).code || contractFormFromRecord(this.row[0]).code
         contractAttachments(record, this.row[0]).forEach((file) => {
           const group = this.groups.find((item) => item.type === file.data.type) || this.groups[this.groups.length - 1]
@@ -103,6 +117,7 @@ export default {
       }
     },
     async upload(file, group) {
+      if (this.locked) return
       const version = this.version
       this.pending++
       try {
@@ -122,6 +137,7 @@ export default {
       this.$message.error(file.name + ' 上传失败，' + (error?.head?.message || error?.message || '请重试'))
     },
     remove(group, index) {
+      if (this.locked) return
       const [item] = group.files.splice(index, 1)
       if (!item.local) this.removed.push(item.data)
     },
@@ -135,7 +151,7 @@ export default {
       }
     },
     async save() {
-      if (!this.contractId || this.loading || this.error || this.saving || this.pending || !this.changed) return
+      if (this.locked || !this.contractId || this.loading || this.error || this.saving || this.pending || !this.changed) return
       const version = this.version
       this.saving = true
       try {
@@ -219,7 +235,7 @@ header {
   }
 }
 .contract-code,
-footer span {
+footer > span[aria-live] {
   margin-right: auto;
 }
 .attachment-list {

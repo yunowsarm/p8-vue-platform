@@ -177,6 +177,7 @@
 // }
 </style>
 <script>
+import ProcessApprovalView from '@/views/components/processDialogView/ApprovalDiagram'
 import Vue from 'vue'
 // import { Row, Col, Drawer } from 'p8-components-ui'
 import SubmitChange from './Components/submitChange'
@@ -186,8 +187,7 @@ import {
   P8Table as CommonTable,
   P8Search as SearchFormList,
   P8Button as CommonButton,
-  P8Drawer as CommonDrawer,
-  P8ProcessApproval as ProcessApprovalView
+  P8Drawer as CommonDrawer
 } from 'p8-components-ui'
 
 import ChangeIndex from './Components/changeIndex'

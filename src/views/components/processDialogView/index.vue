@@ -11,7 +11,7 @@
 </template>
 
 <script>
-import { P8ProcessApproval } from 'p8-components-ui'
+import P8ProcessApproval from '@/views/components/processDialogView/ApprovalDiagram'
 
 export default {
   name: 'ProcessDialogView',
