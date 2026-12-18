@@ -387,13 +387,13 @@
     <el-drawer title="跟进记录详情" :visible.sync="followUpDetailVisible" direction="rtl" size="560px" append-to-body custom-class="lead-follow-up-detail-drawer">
       <div v-if="followUpDetail" v-loading="followUpDetailLoading" class="lead-follow-up-detail">
         <header class="lead-follow-up-detail__hero">
-          <div>
-            <small>本次跟进</small>
+          <div class="lead-follow-up-detail__time">
             <h3>{{ followUpDetailValue('followUpTime') }}</h3>
-          </div>
-          <div class="lead-follow-up-detail__tags">
             <el-tag size="small" class="lead-status-tag" :class="leadStatusTagClass(followUpDetail.leadStatus)">{{ followUpDetailValue('leadStatus') }}</el-tag>
-            <el-tag size="small" class="lead-intent-tag">{{ followUpDetailValue('intentLevel') }}</el-tag>
+          </div>
+          <div v-if="hasFollowUpDetailValue('intentLevel')" class="lead-follow-up-detail__intent">
+            <span>意向度</span>
+            <span>{{ followUpDetailValue('intentLevel') }}</span>
           </div>
         </header>
 
@@ -402,38 +402,14 @@
           <p>{{ followUpDetailValue('communicationSummary') }}</p>
         </section>
 
-        <section class="lead-follow-up-detail__section">
-          <h4>跟进信息</h4>
-          <div class="lead-follow-up-detail__grid">
-            <div v-for="field in followUpDetailBasicFields" :key="field.key" class="lead-follow-up-detail__item">
-              <small>{{ field.label }}</small>
-              <b>{{ followUpDetailValue(field.key) }}</b>
+        <section v-for="section in followUpDetailSections" :key="section.title" class="lead-follow-up-detail__section">
+          <h4>{{ section.title }}</h4>
+          <dl class="lead-follow-up-detail__grid">
+            <div v-for="field in section.fields" :key="field.key" class="lead-follow-up-detail__item" :class="{ 'lead-follow-up-detail__item--wide': field.wide }">
+              <dt>{{ field.label }}</dt>
+              <dd>{{ followUpDetailValue(field.key) }}{{ field.unit ? ' ' + field.unit : '' }}</dd>
             </div>
-          </div>
-        </section>
-
-        <section v-if="hasFollowUpDetailValues(followUpDetailRequirementFields)" class="lead-follow-up-detail__section">
-          <h4>需求信息</h4>
-          <div class="lead-follow-up-detail__grid">
-            <div
-              v-for="field in followUpDetailRequirementFields"
-              :key="field.key"
-              class="lead-follow-up-detail__item"
-              :class="{ 'lead-follow-up-detail__item--empty': !hasFollowUpDetailValue(field.key) }">
-              <small>{{ field.label }}</small>
-              <b>{{ followUpDetailValue(field.key) }}</b>
-            </div>
-          </div>
-        </section>
-
-        <section v-if="hasFollowUpDetailValues(followUpDetailOtherFields)" class="lead-follow-up-detail__section">
-          <h4>其他信息</h4>
-          <div class="lead-follow-up-detail__grid">
-            <div v-for="field in followUpDetailOtherFields" :key="field.key" class="lead-follow-up-detail__item lead-follow-up-detail__item--wide">
-              <small>{{ field.label }}</small>
-              <b>{{ followUpDetailValue(field.key) }}</b>
-            </div>
-          </div>
+          </dl>
         </section>
 
         <section v-if="followUpDetailUploadFiles().length" class="lead-follow-up-detail__section lead-follow-up-detail__attachments">
@@ -476,6 +452,7 @@ const FOLLOW_UP_RENTAL_DEFINITIONS = {
   ...FIELD_DEFINITIONS,
   rentalLocation: { label: '租赁位置' },
   region: { label: '租赁区域' },
+  roomCode: { label: '房间号' },
   termType: { ...FIELD_DEFINITIONS.termType, type: 'integer' }
 }
 
@@ -653,13 +630,22 @@ export default {
         leadStatus: [{ required: true, message: '请选择线索状态', trigger: 'change' }]
       }
     },
+    followUpDetailSections() {
+      return [
+        { title: '跟进信息', fields: this.followUpDetailBasicFields },
+        { title: '需求信息', fields: this.followUpDetailRequirementFields },
+        { title: '其他信息', fields: this.followUpDetailOtherFields }
+      ]
+        .map(({ title, fields }) => ({ title, fields: fields.filter(({ key }) => this.hasFollowUpDetailValue(key)) }))
+        .filter(({ fields }) => fields.length)
+    },
     followUpDetailBasicFields() {
       return [
         { key: 'followUpMethod', label: '跟进方式' },
         { key: 'contactPerson', label: '沟通对象' },
         { key: 'contactTitle', label: '沟通对象职务' },
         { key: 'nextFollowUpTime', label: '下次跟进时间' },
-        { key: 'nextFollowUpTask', label: '下次跟进事项' }
+        { key: 'nextFollowUpTask', label: '下次跟进事项', wide: true }
       ]
     },
     followUpPremisesOptions() {
@@ -709,8 +695,8 @@ export default {
     },
     followUpDetailOtherFields() {
       return [
-        { key: 'openIssues', label: '遗留问题' },
-        { key: 'supportNeeded', label: '需支持事项' }
+        { key: 'openIssues', label: '遗留问题', wide: true },
+        { key: 'supportNeeded', label: '需支持事项', wide: true }
       ]
     },
     resource() {
@@ -1335,9 +1321,6 @@ export default {
       const value = this.followUpDetail[key]
       return value !== undefined && value !== null && value !== ''
     },
-    hasFollowUpDetailValues(fields) {
-      return fields.some((field) => this.hasFollowUpDetailValue(field.key))
-    },
     followUpDetailUploadFiles() {
       if (!this.followUpDetail) return []
       let files = this.followUpDetail.uploadFiles || this.followUpDetail.attachmentFiles || []
@@ -1882,72 +1865,66 @@ export default {
 }
 
 .lead-follow-up-detail {
-  display: flex;
-  min-height: 100%;
-  padding: 20px;
-  flex-direction: column;
-  gap: 16px;
-  box-sizing: border-box;
-  background: #f6f8fb;
+  padding: 0 20px 12px;
+  color: #26364b;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .lead-follow-up-detail__hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px;
-  border: 1px solid #e6edf4;
-  border-radius: 8px;
-  background: #fff;
+  padding-block: 18px 0;
+}
 
-  small {
-    display: block;
-    margin-bottom: 6px;
-    color: #7d8998;
-    font-size: 12px;
-  }
+.lead-follow-up-detail__time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 
   h3 {
     margin: 0;
-    color: #26364b;
-    font-size: 17px;
+    font-size: 18px;
     font-weight: 600;
-    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lead-status-tag {
+    height: auto;
+    white-space: normal;
   }
 }
 
-.lead-follow-up-detail__tags {
+.lead-follow-up-detail__intent {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
+  gap: 10px;
+  margin-block-start: 6px;
+  color: #52647a;
+  font-size: 13px;
 
-.lead-intent-tag {
-  border: 0;
-  background: #eff6ff;
-  color: #2563eb;
+  span:first-child {
+    flex-shrink: 0;
+  }
 }
 
 .lead-follow-up-detail__section {
-  padding: 16px;
-  border: 1px solid #e6edf4;
-  border-radius: 8px;
-  background: #fff;
+  padding-block: 18px;
+
+  & + & {
+    border-block-start: 1px solid #e6edf4;
+  }
 
   h4 {
     display: flex;
     align-items: center;
     margin: 0 0 12px;
-    color: #334155;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
 
     &::before {
       width: 3px;
       height: 14px;
-      margin-right: 8px;
+      margin-inline-end: 8px;
       border-radius: 2px;
       background: #409eff;
       content: '';
@@ -1957,59 +1934,35 @@ export default {
 
 .lead-follow-up-detail__summary p {
   margin: 0;
-  padding: 12px;
+  padding: 12px 14px;
   border-radius: 6px;
-  background: #f8fafc;
-  color: #334155;
-  font-size: 14px;
+  background: #f3f7fc;
   line-height: 1.7;
   white-space: pre-wrap;
-  word-break: break-word;
 }
 
 .lead-follow-up-detail__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px 24px;
+  margin: 0;
 }
 
 .lead-follow-up-detail__item {
-  min-width: 0;
-  padding: 11px 12px;
-  border: 1px solid #edf1f6;
-  border-radius: 6px;
-  background: #f8fafc;
-
-  small,
-  b {
-    display: block;
-  }
-
-  small {
-    margin-bottom: 5px;
-    color: #7d8998;
-    font-size: 12px;
-  }
-
-  b {
-    color: #334155;
+  dt {
+    color: #637389;
     font-size: 13px;
-    font-weight: 500;
-    line-height: 1.5;
-    word-break: break-word;
+  }
+
+  dd {
+    margin: 2px 0 0;
+    white-space: pre-wrap;
+    font-variant-numeric: tabular-nums;
   }
 }
 
 .lead-follow-up-detail__item--wide {
   grid-column: 1 / -1;
-}
-
-.lead-follow-up-detail__item--empty {
-  opacity: 0.58;
-}
-
-.lead-follow-up-detail__attachments {
-  padding-bottom: 12px;
 }
 
 .lead-follow-up-detail__file-list {
@@ -2023,9 +1976,10 @@ export default {
     padding: 7px 10px;
     border-radius: 4px;
     background: #f0f7ff;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+    line-height: 1.5;
   }
 }
 
@@ -2126,22 +2080,8 @@ export default {
 }
 
 @media (max-width: 760px) {
-  .lead-follow-up-form,
-  .lead-follow-up-detail__grid {
+  .lead-follow-up-form {
     grid-template-columns: 1fr;
-  }
-
-  .lead-follow-up-detail {
-    padding: 14px;
-  }
-
-  .lead-follow-up-detail__hero {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .lead-follow-up-detail__tags {
-    justify-content: flex-start;
   }
 
   .lead-follow-up-history {
@@ -2195,6 +2135,8 @@ export default {
 }
 
 .lead-follow-up-detail-drawer {
+  max-width: 100%;
+
   .el-drawer__header {
     margin-bottom: 0;
     padding: 18px 20px;
@@ -2206,7 +2148,7 @@ export default {
 
   .el-drawer__body {
     overflow-y: auto;
-    background: #f6f8fb;
+    background: #fff;
   }
 }
 
